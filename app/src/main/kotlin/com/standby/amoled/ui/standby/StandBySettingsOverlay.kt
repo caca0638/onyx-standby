@@ -76,6 +76,17 @@ import com.standby.amoled.ui.theme.SurfaceCardBorder
 import com.standby.amoled.ui.theme.SurfaceDark
 import com.standby.amoled.ui.theme.TextPrimary
 import com.standby.amoled.ui.theme.TextSecondary
+import kotlin.math.roundToInt
+
+private const val AOD_BRIGHTNESS_MIN = 0.015f
+private const val AOD_BRIGHTNESS_MAX = 0.35f
+private const val STANDBY_BRIGHTNESS_MIN = 0.05f
+private const val STANDBY_BRIGHTNESS_MAX = 1f
+
+/** Label always matches the slider fill position, so the value never contradicts the track. */
+private fun brightnessPercent(value: Float, min: Float, max: Float): Int =
+    (((value - min) / (max - min)) * 100f).roundToInt().coerceIn(0, 100)
+
 
 @Composable
 fun StandBySettingsOverlay(
@@ -116,7 +127,7 @@ fun StandBySettingsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.82f))
+            .background(Color.Black.copy(alpha = 0.94f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.Center
     ) {
@@ -251,7 +262,7 @@ fun StandBySettingsOverlay(
                             )
                         }
                         Text(
-                            text = "%${(localAodBrightness * 100).toInt()}",
+                            text = "%${brightnessPercent(localAodBrightness, AOD_BRIGHTNESS_MIN, AOD_BRIGHTNESS_MAX)}",
                             color = accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -260,7 +271,7 @@ fun StandBySettingsOverlay(
                     Slider(
                         value = localAodBrightness,
                         onValueChange = { value ->
-                            val clamped = value.coerceIn(0.015f, 0.35f)
+                            val clamped = value.coerceIn(AOD_BRIGHTNESS_MIN, AOD_BRIGHTNESS_MAX)
                             localAodBrightness = clamped
                             onPreviewBrightness(clamped)
                         },
@@ -268,7 +279,7 @@ fun StandBySettingsOverlay(
                             onPreviewBrightness(null)
                             onUpdateSettings { it.copy(aodBrightnessLevel = localAodBrightness) }
                         },
-                        valueRange = 0.015f..0.35f,
+                        valueRange = AOD_BRIGHTNESS_MIN..AOD_BRIGHTNESS_MAX,
                         colors = SliderDefaults.colors(
                             thumbColor = accent,
                             activeTrackColor = accent,
@@ -562,7 +573,7 @@ fun StandBySettingsOverlay(
                             )
                         }
                         Text(
-                            text = "%${(localBrightness * 100).toInt()}",
+                            text = "%${brightnessPercent(localBrightness, STANDBY_BRIGHTNESS_MIN, STANDBY_BRIGHTNESS_MAX)}",
                             color = accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -571,7 +582,7 @@ fun StandBySettingsOverlay(
                     Slider(
                         value = localBrightness,
                         onValueChange = { value ->
-                            val clamped = value.coerceIn(0.05f, 1f)
+                            val clamped = value.coerceIn(STANDBY_BRIGHTNESS_MIN, STANDBY_BRIGHTNESS_MAX)
                             localBrightness = clamped
                             onPreviewBrightness(clamped)
                         },
@@ -579,7 +590,7 @@ fun StandBySettingsOverlay(
                             onPreviewBrightness(null)
                             onUpdateSettings { it.copy(brightnessLevel = localBrightness) }
                         },
-                        valueRange = 0.05f..1f,
+                        valueRange = STANDBY_BRIGHTNESS_MIN..STANDBY_BRIGHTNESS_MAX,
                         colors = SliderDefaults.colors(
                             thumbColor = accent,
                             activeTrackColor = accent,

@@ -624,7 +624,7 @@ fun StandByScreen(
                         Icon(
                             imageVector = if (settings.nightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                             contentDescription = "Gece Modu",
-                            tint = palette.accent
+                            tint = if (settings.nightMode) palette.accent else palette.primaryText
                         )
                     }
 
@@ -910,7 +910,7 @@ private fun SplitStandByPage(
                 onRequestPermission = onRequestPermission,
                 modifier = Modifier
                     .weight(0.96f)
-                    .fillMaxHeight(0.88f)
+                    .fillMaxHeight(0.76f)
             )
         }
     } else {
