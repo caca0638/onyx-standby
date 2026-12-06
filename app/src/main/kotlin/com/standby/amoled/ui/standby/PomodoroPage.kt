@@ -54,6 +54,7 @@ import com.standby.amoled.system.PomodoroPhase
 import com.standby.amoled.system.PomodoroPreset
 import com.standby.amoled.system.PomodoroState
 import com.standby.amoled.ui.theme.AmoledBlack
+import com.standby.amoled.ui.theme.ClockFonts
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
@@ -312,8 +313,9 @@ private fun PomodoroRing(
             Text(
                 text = countdownText,
                 color = palette.primaryText,
-                fontSize = 48.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 46.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = ClockFonts.DisplayHeavy,
                 style = PomodoroTabularStyle,
                 maxLines = 1
             )

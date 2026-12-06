@@ -1,5 +1,7 @@
 package com.standby.amoled.ui.standby
 
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -54,6 +56,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -66,8 +69,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.media.MediaPlaybackMonitor
+import com.standby.amoled.media.NotificationBadgeItem
 import com.standby.amoled.media.NotificationBadgeStore
 import com.standby.amoled.media.NotificationBadgesUiState
 import com.standby.amoled.system.AlarmMonitor
@@ -98,7 +103,8 @@ fun StandByScreen(
     onSettingsOpenChanged: (Boolean) -> Unit = {},
     onAutoAodEnabledChanged: (Boolean) -> Unit = {},
     onAutoCloseOnPortraitChanged: (Boolean) -> Unit = {},
-    onBrightnessChanged: (Float) -> Unit = {}
+    onBrightnessChanged: (Float) -> Unit = {},
+    onRequestUnlock: ((() -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -126,11 +132,25 @@ fun StandByScreen(
     var hudTrigger by remember { mutableIntStateOf(0) }
     var isAodAwake by remember { mutableStateOf(false) }
     var previewBrightnessOverride by remember { mutableStateOf<Float?>(null) }
+    var previewAccentOverride by remember { mutableStateOf<Color?>(null) }
     var brightnessHudPercent by remember { mutableStateOf<Int?>(null) }
     var brightnessHudTrigger by remember { mutableIntStateOf(0) }
     var styleToastLabel by remember { mutableStateOf<String?>(null) }
     var styleToastTrigger by remember { mutableIntStateOf(0) }
+    var selectedBadgePkg by remember { mutableStateOf<String?>(null) }
+    var keyguardLockedForSheet by remember { mutableStateOf(false) }
     var pomodoroState by remember { mutableStateOf(PomodoroState()) }
+
+    val selectedBadgeItem = remember(badgeState.items, selectedBadgePkg) {
+        selectedBadgePkg?.let { pkg -> badgeState.items.firstOrNull { it.packageName == pkg } }
+    }
+    val hasActiveOverlay = showSettings || selectedBadgeItem != null
+
+    LaunchedEffect(selectedBadgeItem) {
+        if (selectedBadgeItem == null && selectedBadgePkg != null) {
+            selectedBadgePkg = null
+        }
+    }
 
     LaunchedEffect(settings.showNotificationBadges) {
         NotificationBadgeStore.setEnabled(settings.showNotificationBadges)
@@ -141,17 +161,20 @@ fun StandByScreen(
             isAodAwake = false
             showHud = false
             showSettings = false
+            selectedBadgePkg = null
             previewBrightnessOverride = null
+            previewAccentOverride = null
             brightnessHudPercent = null
             styleToastLabel = null
         }
     }
 
-    LaunchedEffect(showSettings) {
+    LaunchedEffect(hasActiveOverlay) {
         if (!showSettings) {
             previewBrightnessOverride = null
+            previewAccentOverride = null
         }
-        onSettingsOpenChanged(showSettings)
+        onSettingsOpenChanged(hasActiveOverlay)
     }
 
     LaunchedEffect(brightnessHudTrigger) {
@@ -168,12 +191,16 @@ fun StandByScreen(
         }
     }
 
-    val isAodDimmed = isAodSession && !isAodAwake && !showSettings
+    val isAodDimmed = isAodSession && !isAodAwake && !hasActiveOverlay
     val showSecondsEffectively = ClockTicker.shouldTickEverySecond(
         showSeconds = settings.showSeconds,
         isAodDimmed = isAodDimmed
     )
-    val palette = rememberStandByPalette(settings, isAodDimmed = isAodDimmed)
+    val palette = rememberStandByPalette(
+        settings = settings,
+        isAodDimmed = isAodDimmed,
+        accentOverride = previewAccentOverride
+    )
 
     val aodContentAlphaState = animateFloatAsState(
         targetValue = if (isAodDimmed) 0.78f else 1f,
@@ -293,8 +320,8 @@ fun StandByScreen(
             }
     }
 
-    LaunchedEffect(showHud, hudTrigger, showSettings, isAodSession, isAodAwake) {
-        if ((showHud || isAodAwake) && !showSettings) {
+    LaunchedEffect(showHud, hudTrigger, hasActiveOverlay, isAodSession, isAodAwake) {
+        if ((showHud || isAodAwake) && !hasActiveOverlay) {
             delay(if (isAodSession) 5500L else 4500L)
             showHud = false
             if (isAodSession) {
@@ -309,6 +336,15 @@ fun StandByScreen(
     val onRequestNotificationPermission = remember(context) {
         { SystemSettingsHelper.openNotificationListenerSettings(context) }
     }
+    val onBadgeClick: (NotificationBadgeItem) -> Unit = remember(context) {
+        { badge ->
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            keyguardLockedForSheet = km?.isKeyguardLocked == true
+            isAodAwake = true
+            showHud = false
+            selectedBadgePkg = badge.packageName
+        }
+    }
 
     val fontScale = LocalDensity.current.fontScale
     val visibleBadges = if (settings.showNotificationBadges && mediaState.hasPermission) {
@@ -320,7 +356,7 @@ fun StandByScreen(
 
     // Keep gesture callbacks fresh without restarting pointerInput mid-gesture
     val latestIsAodDimmed by rememberUpdatedState(isAodDimmed)
-    val latestShowSettings by rememberUpdatedState(showSettings)
+    val latestShowSettings by rememberUpdatedState(hasActiveOverlay)
     val latestSettings by rememberUpdatedState(settings)
     val latestExitAction by rememberUpdatedState(
         if (isDreamMode) onExitDream else if (isAodSession) onExitSession else null
@@ -441,6 +477,7 @@ fun StandByScreen(
                         isPageActive = isPageActive,
                         isClockVisible = isClockVisible,
                         showSeconds = showSecondsEffectively,
+                        onBadgeClick = onBadgeClick,
                         onPlayPause = onPlayPause,
                         onNext = onNext,
                         onPrevious = onPrevious,
@@ -458,8 +495,9 @@ fun StandByScreen(
                         metrics = metrics,
                         isAodDimmed = isAodDimmed,
                         isClockVisible = isClockVisible,
-                        hideBottomStrip = showHud && !showSettings,
+                        hideBottomStrip = showHud && !hasActiveOverlay,
                         showSeconds = showSecondsEffectively,
+                        onBadgeClick = onBadgeClick,
                         onPlayPause = onPlayPause
                     )
 
@@ -494,20 +532,21 @@ fun StandByScreen(
             }
         }
 
-        // Transient top-start feedback pill (brightness gesture or quick clock-style switch)
+        // Transient feedback pill: TopCenter on Split page (empty gap between clock & music), TopStart elsewhere
         val topStartPillText = when {
             brightnessHudPercent != null -> "Parlaklık %${brightnessHudPercent ?: 0}"
             styleToastLabel != null -> styleToastLabel
             else -> null
         }
+        val isSplitPageActive = pagerState.currentPage == 0
         AnimatedVisibility(
-            visible = topStartPillText != null && !showSettings,
+            visible = topStartPillText != null && !hasActiveOverlay,
             enter = fadeIn(tween(140)),
             exit = fadeOut(tween(260)),
             modifier = Modifier
-                .align(Alignment.TopStart)
+                .align(if (isSplitPageActive) Alignment.TopCenter else Alignment.TopStart)
                 .displayCutoutPadding()
-                .padding(top = 18.dp, start = 22.dp)
+                .padding(top = 18.dp, start = if (isSplitPageActive) 0.dp else 22.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
@@ -541,7 +580,7 @@ fun StandByScreen(
 
         // Floating HUD (appears on tap, fades away cleanly)
         AnimatedVisibility(
-            visible = showHud && !showSettings,
+            visible = showHud && !hasActiveOverlay,
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(300)),
             modifier = Modifier
@@ -617,7 +656,7 @@ fun StandByScreen(
 
         // Bottom page indicator dots (visible on tap; isolated so pagerState.currentPage never recomposes root)
         AnimatedVisibility(
-            visible = showHud && !showSettings,
+            visible = showHud && !hasActiveOverlay,
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(300)),
             modifier = Modifier
@@ -628,6 +667,54 @@ fun StandByScreen(
             PageIndicatorPill(pagerState = pagerState, pageCount = pageCount, palette = palette)
         }
 
+        // Calm AMOLED Quick Notification Sheet (opens on tapping any notification icon)
+        AnimatedVisibility(
+            visible = selectedBadgeItem != null && !showSettings,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180))
+        ) {
+            selectedBadgeItem?.let { item ->
+                NotificationQuickSheet(
+                    item = item,
+                    palette = palette,
+                    isKeyguardLocked = keyguardLockedForSheet,
+                    onOpenEntry = { entry ->
+                        val openAction = {
+                            selectedBadgePkg = null
+                            NotificationBadgeStore.openNotification(
+                                context = context,
+                                key = entry?.key,
+                                packageName = item.packageName
+                            )
+                        }
+                        if (keyguardLockedForSheet && onRequestUnlock != null) {
+                            onRequestUnlock {
+                                keyguardLockedForSheet = false
+                                openAction()
+                            }
+                        } else {
+                            openAction()
+                        }
+                    },
+                    onDismissEntry = { key ->
+                        NotificationBadgeStore.dismissNotification(key)
+                    },
+                    onClearAllForApp = {
+                        NotificationBadgeStore.dismissPackage(item.packageName)
+                        selectedBadgePkg = null
+                    },
+                    onRequestUnlock = {
+                        onRequestUnlock?.invoke {
+                            keyguardLockedForSheet = false
+                        }
+                    },
+                    onDismiss = {
+                        selectedBadgePkg = null
+                    }
+                )
+            }
+        }
+
         // Settings & Setup Sheet
         AnimatedVisibility(
             visible = showSettings,
@@ -636,6 +723,7 @@ fun StandByScreen(
         ) {
             StandBySettingsOverlay(
                 settings = settings,
+                previewAccentColor = previewAccentOverride,
                 hasNotificationAccess = mediaState.hasPermission,
                 hasOverlayAccess = hasOverlayAccess,
                 isBatteryUnrestricted = isBatteryUnrestricted,
@@ -668,8 +756,12 @@ fun StandByScreen(
                 onPreviewBrightness = { level ->
                     previewBrightnessOverride = level
                 },
+                onPreviewAccent = { color ->
+                    previewAccentOverride = color
+                },
                 onDismiss = {
                     previewBrightnessOverride = null
+                    previewAccentOverride = null
                     showSettings = false
                     showHud = false
                 }
@@ -732,6 +824,7 @@ private fun SplitStandByPage(
     isPageActive: Boolean,
     isClockVisible: Boolean,
     showSeconds: Boolean,
+    onBadgeClick: (NotificationBadgeItem) -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -742,6 +835,8 @@ private fun SplitStandByPage(
     } else {
         metrics.splitClockNormalSp.sp
     }
+    val isCircularClock = settings.clockStyle == ClockStyle.ANALOG ||
+        settings.clockStyle == ClockStyle.ORBITAL
 
     if (isLandscape) {
         Row(
@@ -754,13 +849,13 @@ private fun SplitStandByPage(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(metrics.sectionSpacingDp.dp)
         ) {
-            // Left Widget: AMOLED Clock + Date + Battery/Alarm Pills + Minimal Notification Badges
+            // Left Widget: AMOLED Clock (circular faces centered cleanly) + Battery/Alarm + Clickable Badges
             Column(
                 modifier = Modifier
                     .weight(1.08f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.Start
+                horizontalAlignment = if (isCircularClock) Alignment.CenterHorizontally else Alignment.Start
             ) {
                 StandByClockBlock(
                     clockState = clockState,
@@ -774,7 +869,7 @@ private fun SplitStandByPage(
                     isActive = isClockVisible,
                     showDate = true,
                     showSeconds = showSeconds,
-                    centered = false
+                    centered = isCircularClock
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
@@ -790,8 +885,12 @@ private fun SplitStandByPage(
                     )
                 }
                 if (badges.items.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    NotificationBadgesRow(badges = badges, palette = palette)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    NotificationBadgesRow(
+                        badges = badges,
+                        palette = palette,
+                        onBadgeClick = onBadgeClick
+                    )
                 }
             }
 
@@ -854,8 +953,12 @@ private fun SplitStandByPage(
                     )
                 }
                 if (badges.items.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    NotificationBadgesRow(badges = badges, palette = palette)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    NotificationBadgesRow(
+                        badges = badges,
+                        palette = palette,
+                        onBadgeClick = onBadgeClick
+                    )
                 }
             }
 
@@ -894,6 +997,7 @@ private fun GiantClockPage(
     isClockVisible: Boolean,
     hideBottomStrip: Boolean,
     showSeconds: Boolean,
+    onBadgeClick: (NotificationBadgeItem) -> Unit,
     onPlayPause: () -> Unit
 ) {
     val clockSize = if (showSeconds || !settings.use24Hour) {
@@ -960,7 +1064,11 @@ private fun GiantClockPage(
                 )
             }
             if (badges.items.isNotEmpty()) {
-                NotificationBadgesRow(badges = badges, palette = palette)
+                NotificationBadgesRow(
+                    badges = badges,
+                    palette = palette,
+                    onBadgeClick = onBadgeClick
+                )
             }
         }
     }

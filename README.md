@@ -16,7 +16,7 @@ Samsung Galaxy S25 FE (120 Hz AMOLED) için yazılmış, saatlerce açık kalabi
 | Odak | Pomodoro sayacı (kapatılabilir) |
 
 **Saat yüzleri (8):** StandBy Dev, İsviçre Analog, Mekanik Flip, Galeri İnce, Dot-Matrix, Neon Kontur, Yörünge, Retro VFD
-**Vurgu renkleri:** Saf Beyaz, Amber, Buz Mavi, Zümrüt, Lavanta, Kızıl
+**Vurgu renkleri (12):** İpek Beyaz, Sıcak Kum, Şampanya, Yumuşak Amber, Terrakota, Yumuşak Mercan, Gül Tozu, Sisli Lavanta, Gökyüzü, Buz Sis, Deniz Köpüğü, Adaçayı — ayrıca ince ayar ton seçici
 
 **Sistem entegrasyonları:**
 
@@ -24,7 +24,8 @@ Samsung Galaxy S25 FE (120 Hz AMOLED) için yazılmış, saatlerce açık kalabi
 - Hızlı ayarlar kutucuğu (*Oto-AOD*)
 - Ekran kapandıktan sonra duruş sensörüyle otomatik açılma (masaüstü modu)
 - Medya bilgisi ve albüm kapağı (`NotificationListenerService`)
-- Bildirim rozetleri, pil/şarj durumu, sonraki alarm
+- Bildirim rozetleri ve hızlı bildirim paneli (rozet listesi, uygulamaya git / sessize alma)
+- Pil/şarj durumu ve sonraki alarm
 
 **Ayarlar:** gece modu, 24 saat formatı, saniye gösterimi, burn-in koruması, StandBy ve AOD parlaklığı, varsayılan sayfa, yalnızca şarjda oto-AOD, düşük pil koruması, dik konumda otomatik kapanma, jestler.
 

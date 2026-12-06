@@ -18,6 +18,9 @@ import com.standby.amoled.system.WindowDisplayHelper
 import com.standby.amoled.ui.standby.ClockFaceGeometry
 import com.standby.amoled.ui.standby.StandByLayoutMetrics
 import com.standby.amoled.ui.theme.AccentPreset
+import com.standby.amoled.ui.theme.AmoledColorSpectrum
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,9 +31,27 @@ import java.time.ZonedDateTime
 class StandByLogicTest {
 
     @Test
-    fun accentPresetFallsBackToAmberOnUnknownId() {
+    fun accentPresetAndCustomColorSpectrumAreConsistent() {
+        assertEquals(12, AccentPreset.entries.size)
         assertEquals(AccentPreset.AMBER, AccentPreset.fromId("unknown"))
         assertEquals(AccentPreset.ICE_BLUE, AccentPreset.fromId("ice"))
+        assertEquals(AccentPreset.WARM_SAND, AccentPreset.fromId("sand"))
+        assertEquals(AccentPreset.SEAFOAM, AccentPreset.fromId("seafoam"))
+
+        // Round-trip hue conversion stays accurate across the 360-degree spectrum
+        for (hue in listOf(0f, 45f, 120f, 195f, 270f, 330f)) {
+            val color = AmoledColorSpectrum.colorFromHue(hue)
+            val recovered = AmoledColorSpectrum.hueFromArgb(color.toArgb())
+            val diff = kotlin.math.abs(recovered - hue)
+            assertTrue("Expected hue $hue near $recovered", diff < 3f || kotlin.math.abs(diff - 360f) < 3f)
+        }
+
+        // StandBySettings resolves customAccentArgb over preset when set
+        val customArgb = 0xFF7CAEEB.toInt()
+        val withCustom = StandBySettings(accentPreset = AccentPreset.AMBER, customAccentArgb = customArgb)
+        assertEquals(Color(customArgb), withCustom.resolvedAccentColor)
+        assertEquals(AccentPreset.AMBER.color, StandBySettings(accentPreset = AccentPreset.AMBER).resolvedAccentColor)
+        assertEquals("#7CAEEB", AmoledColorSpectrum.formatHex(customArgb))
     }
 
     @Test

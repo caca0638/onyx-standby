@@ -1,5 +1,6 @@
 package com.standby.amoled
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -199,6 +200,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onBrightnessChanged = { level ->
                         applyWindowBrightness(level)
+                    },
+                    onRequestUnlock = { onUnlocked ->
+                        requestUnlockAndRun(onUnlocked)
                     }
                 )
             }
@@ -351,6 +355,24 @@ class MainActivity : ComponentActivity() {
 
     private fun applyWindowBrightness(level: Float) {
         WindowDisplayHelper.applyBrightness(window, level)
+    }
+
+    private fun requestUnlockAndRun(onUnlocked: () -> Unit) {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km == null || !km.isKeyguardLocked) {
+            onUnlocked()
+            return
+        }
+        runCatching {
+            km.requestDismissKeyguard(
+                this,
+                object : KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() {
+                        mainHandler.post { onUnlocked() }
+                    }
+                }
+            )
+        }
     }
 
     companion object {

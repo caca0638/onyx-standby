@@ -2,6 +2,7 @@ package com.standby.amoled.data
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.edit
 import com.standby.amoled.ui.theme.AccentPreset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ enum class ClockStyle(val id: String, val labelTr: String) {
 @Immutable
 data class StandBySettings(
     val accentPreset: AccentPreset = AccentPreset.AMBER,
+    val customAccentArgb: Int? = null,
     val clockStyle: ClockStyle = ClockStyle.BOLD_DIGITAL,
     val nightMode: Boolean = false,
     val use24Hour: Boolean = true,
@@ -50,7 +52,10 @@ data class StandBySettings(
     val showNotificationBadges: Boolean = true,
     val showPomodoroPage: Boolean = true,
     val gesturesEnabled: Boolean = true
-)
+) {
+    val resolvedAccentColor: Color
+        get() = customAccentArgb?.let { Color(it) } ?: accentPreset.color
+}
 
 class StandByPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -59,8 +64,10 @@ class StandByPreferences(context: Context) {
     val settings: StateFlow<StandBySettings> = _settings.asStateFlow()
 
     private fun load(): StandBySettings {
+        val rawCustomArgb = prefs.getInt(KEY_CUSTOM_ACCENT_ARGB, 0)
         return StandBySettings(
             accentPreset = AccentPreset.fromId(prefs.getString(KEY_ACCENT, AccentPreset.AMBER.id)),
+            customAccentArgb = if (rawCustomArgb != 0) rawCustomArgb else null,
             clockStyle = ClockStyle.fromId(prefs.getString(KEY_CLOCK_STYLE, ClockStyle.BOLD_DIGITAL.id)),
             nightMode = prefs.getBoolean(KEY_NIGHT_MODE, false),
             use24Hour = prefs.getBoolean(KEY_USE_24H, true),
@@ -87,6 +94,7 @@ class StandByPreferences(context: Context) {
         _settings.value = updated
         prefs.edit {
             putString(KEY_ACCENT, updated.accentPreset.id)
+            putInt(KEY_CUSTOM_ACCENT_ARGB, updated.customAccentArgb ?: 0)
             putString(KEY_CLOCK_STYLE, updated.clockStyle.id)
             putBoolean(KEY_NIGHT_MODE, updated.nightMode)
             putBoolean(KEY_USE_24H, updated.use24Hour)
@@ -113,6 +121,7 @@ class StandByPreferences(context: Context) {
     companion object {
         private const val PREFS_NAME = "amoled_standby_prefs"
         private const val KEY_ACCENT = "accent"
+        private const val KEY_CUSTOM_ACCENT_ARGB = "custom_accent_argb"
         private const val KEY_CLOCK_STYLE = "clock_style"
         private const val KEY_NIGHT_MODE = "night_mode"
         private const val KEY_USE_24H = "use_24h"

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandBySettings
+import com.standby.amoled.media.NotificationBadgeItem
 import com.standby.amoled.media.NotificationBadgesUiState
 import com.standby.amoled.system.AlarmMonitor
 import com.standby.amoled.system.BatteryState
@@ -1818,49 +1820,66 @@ fun WhisperMinimalStatusStrip(
 }
 
 /**
- * Privacy-safe AMOLED notification icons (monochrome small icons + count only, never text).
+ * Calm, borderless eye-comfort AMOLED notification icons with generous invisible touch targets.
+ * Tapping an icon opens the calm NotificationQuickSheet without adding visual clutter to the clock.
  */
 @Composable
 fun NotificationBadgesRow(
     badges: NotificationBadgesUiState,
     palette: StandByPalette,
+    onBadgeClick: ((NotificationBadgeItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (badges.items.isEmpty()) return
 
-    val iconTintFilter = remember(palette.accent) { ColorFilter.tint(palette.accent) }
+    val mutedAccent = remember(palette.accent) { palette.accent.copy(alpha = 0.80f) }
+    val iconTintFilter = remember(mutedAccent) { ColorFilter.tint(mutedAccent) }
 
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         badges.items.forEach { item ->
             Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(
+                        if (onBadgeClick != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onBadgeClick(item) }
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (item.icon != null) {
                     Image(
                         bitmap = item.icon,
-                        contentDescription = null,
+                        contentDescription = item.appName,
                         colorFilter = iconTintFilter,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Notifications,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(17.dp)
+                        contentDescription = item.appName,
+                        tint = mutedAccent,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 if (item.count > 1) {
                     Text(
                         text = item.count.toString(),
-                        color = palette.secondaryText,
+                        color = palette.secondaryText.copy(alpha = 0.88f),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         style = TabularStyle
                     )
                 }
@@ -1870,10 +1889,11 @@ fun NotificationBadgesRow(
         if (badges.overflowCount > 0) {
             Text(
                 text = "+${badges.overflowCount}",
-                color = palette.secondaryText,
+                color = palette.secondaryText.copy(alpha = 0.78f),
                 fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = TabularStyle
+                fontWeight = FontWeight.Medium,
+                style = TabularStyle,
+                modifier = Modifier.padding(start = 2.dp)
             )
         }
     }

@@ -2,9 +2,12 @@ package com.standby.amoled.ui.standby
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,8 +53,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +69,7 @@ import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.AmoledBlack
+import com.standby.amoled.ui.theme.AmoledColorSpectrum
 import com.standby.amoled.ui.theme.ChargingGreen
 import com.standby.amoled.ui.theme.SurfaceCard
 import com.standby.amoled.ui.theme.SurfaceCardBorder
@@ -69,6 +80,7 @@ import com.standby.amoled.ui.theme.TextSecondary
 @Composable
 fun StandBySettingsOverlay(
     settings: StandBySettings,
+    previewAccentColor: Color? = null,
     hasNotificationAccess: Boolean,
     hasOverlayAccess: Boolean,
     isBatteryUnrestricted: Boolean,
@@ -80,9 +92,10 @@ fun StandBySettingsOverlay(
     onOpenBatterySettings: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onPreviewBrightness: (Float?) -> Unit = {},
+    onPreviewAccent: (Color?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val accent = settings.accentPreset.color
+    val accent = previewAccentColor ?: settings.resolvedAccentColor
     val isSamsung = remember { Build.MANUFACTURER.equals("samsung", ignoreCase = true) }
     val deviceLabel = remember {
         val model = Build.MODEL?.trim().orEmpty()
@@ -93,6 +106,11 @@ fun StandBySettingsOverlay(
     }
     var localBrightness by remember(settings.brightnessLevel) {
         mutableFloatStateOf(settings.brightnessLevel)
+    }
+    var localCustomHue by remember(settings.customAccentArgb, settings.accentPreset) {
+        mutableFloatStateOf(
+            AmoledColorSpectrum.hueFromArgb(settings.resolvedAccentColor.toArgb())
+        )
     }
 
     Box(
@@ -179,6 +197,7 @@ fun StandBySettingsOverlay(
                         "Kapalı — Hem şarjda hem pildeyken yan yatınca otomatik açılır"
                     },
                     checked = settings.autoAodChargingOnly,
+                    enabled = settings.autoAodEnabled,
                     accent = accent,
                     onCheckedChange = { enabled ->
                         onUpdateSettings { it.copy(autoAodChargingOnly = enabled) }
@@ -189,6 +208,7 @@ fun StandBySettingsOverlay(
                     title = "Düşük Pil Koruması (%15 Altı)",
                     subtitle = "Şarjda değilken pil %15 veya altındaysa Oto-AOD'u otomatik durdurur",
                     checked = settings.lowBatteryGuardEnabled,
+                    enabled = settings.autoAodEnabled,
                     accent = accent,
                     onCheckedChange = { enabled ->
                         onUpdateSettings { it.copy(lowBatteryGuardEnabled = enabled) }
@@ -199,6 +219,7 @@ fun StandBySettingsOverlay(
                     title = "Cep ve Dikey Konumda Otomatik Kapat",
                     subtitle = "Telefonu dikey tuttuğunda, yüzüstü çevirdiğinde veya cebe koyduğunda AOD kapanır",
                     checked = settings.autoCloseOnPortrait,
+                    enabled = settings.autoAodEnabled,
                     accent = accent,
                     onCheckedChange = { enabled ->
                         onUpdateSettings { it.copy(autoCloseOnPortrait = enabled) }
@@ -430,47 +451,90 @@ fun StandBySettingsOverlay(
                     }
                 }
 
-                // Accent colors
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Vurgu Rengi",
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                // Eye-Comfort AMOLED Color Studio: 12 curated silk presets + 360° custom spectrum bar
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AccentPreset.entries.forEach { preset ->
-                            val selected = settings.accentPreset == preset
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(preset.color)
-                                    .border(
-                                        width = if (selected) 3.dp else 1.dp,
-                                        color = if (selected) TextPrimary else SurfaceCardBorder,
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        onUpdateSettings { it.copy(accentPreset = preset) }
-                                    },
-                                contentAlignment = Alignment.Center
+                        Text(
+                            text = "Renk Stüdyosu (Göz Konforlu)",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        val activeColorLabel = if (previewAccentColor != null || settings.customAccentArgb != null) {
+                            "Özel • ${AmoledColorSpectrum.formatHex(accent.toArgb())}"
+                        } else {
+                            settings.accentPreset.labelTr
+                        }
+                        Text(
+                            text = activeColorLabel,
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    val presetRows = remember { AccentPreset.entries.chunked(6) }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        presetRows.forEach { rowPresets ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = preset.labelTr,
-                                        tint = AmoledBlack,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                rowPresets.forEach { preset ->
+                                    val selected = settings.customAccentArgb == null &&
+                                        previewAccentColor == null &&
+                                        settings.accentPreset == preset
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(preset.color)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) TextPrimary else SurfaceCardBorder,
+                                                shape = CircleShape
+                                            )
+                                            .clickable {
+                                                onPreviewAccent(null)
+                                                onUpdateSettings {
+                                                    it.copy(accentPreset = preset, customAccentArgb = null)
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = preset.labelTr,
+                                                tint = AmoledBlack,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+
+                    // 360-degree silk eye-comfort custom spectrum picker (zero disk writes during drag)
+                    SilkHueSpectrumBar(
+                        hueDegrees = localCustomHue,
+                        isCustomActive = settings.customAccentArgb != null || previewAccentColor != null,
+                        onHueChanged = { newHue ->
+                            localCustomHue = newHue
+                            onPreviewAccent(AmoledColorSpectrum.colorFromHue(newHue))
+                        },
+                        onHueFinished = { finalHue ->
+                            val finalColor = AmoledColorSpectrum.colorFromHue(finalHue)
+                            onPreviewAccent(null)
+                            onUpdateSettings { it.copy(customAccentArgb = finalColor.toArgb()) }
+                        }
+                    )
                 }
 
                 // Brightness slider
@@ -699,17 +763,109 @@ private fun SetupActionCard(
 }
 
 @Composable
+private fun SilkHueSpectrumBar(
+    hueDegrees: Float,
+    isCustomActive: Boolean,
+    onHueChanged: (Float) -> Unit,
+    onHueFinished: (Float) -> Unit
+) {
+    val spectrumColors = remember {
+        List(13) { idx -> AmoledColorSpectrum.colorFromHue(idx * 30f) }
+    }
+    val spectrumBrush = remember(spectrumColors) {
+        Brush.horizontalGradient(spectrumColors)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = "Özel Renk Spektrumu (Dokun veya Kaydır)",
+            color = TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val hue = ((offset.x / size.width.coerceAtLeast(1)) * 360f).coerceIn(0f, 359.9f)
+                        onHueChanged(hue)
+                        onHueFinished(hue)
+                    }
+                }
+                .pointerInput(Unit) {
+                    var lastHue = hueDegrees
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            lastHue = ((offset.x / size.width.coerceAtLeast(1)) * 360f).coerceIn(0f, 359.9f)
+                            onHueChanged(lastHue)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            lastHue = ((change.position.x / size.width.coerceAtLeast(1)) * 360f).coerceIn(0f, 359.9f)
+                            onHueChanged(lastHue)
+                        },
+                        onDragEnd = { onHueFinished(lastHue) },
+                        onDragCancel = { onHueFinished(lastHue) }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+            ) {
+                val r = size.height / 2f
+                drawRoundRect(
+                    brush = spectrumBrush,
+                    cornerRadius = CornerRadius(r, r)
+                )
+                drawRoundRect(
+                    color = SurfaceCardBorder,
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                val thumbX = ((hueDegrees / 360f).coerceIn(0f, 1f) * (size.width - r * 2f)) + r
+                val thumbColor = AmoledColorSpectrum.colorFromHue(hueDegrees)
+                drawCircle(
+                    color = AmoledBlack,
+                    radius = r * (if (isCustomActive) 1.05f else 0.86f),
+                    center = Offset(thumbX, r)
+                )
+                drawCircle(
+                    color = thumbColor,
+                    radius = r * (if (isCustomActive) 0.82f else 0.64f),
+                    center = Offset(thumbX, r)
+                )
+                if (isCustomActive) {
+                    drawCircle(
+                        color = TextPrimary,
+                        radius = r * 1.05f,
+                        center = Offset(thumbX, r),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
     accent: Color,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -735,6 +891,7 @@ private fun SettingToggleRow(
         }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = AmoledBlack,

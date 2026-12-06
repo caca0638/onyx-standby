@@ -1,5 +1,6 @@
 package com.standby.amoled.media
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -7,10 +8,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 @Immutable
+data class NotificationEntryDetail(
+    val key: String,
+    val title: String,
+    val text: String,
+    val postTimeMs: Long,
+    val hasContentIntent: Boolean
+)
+
+@Immutable
 data class NotificationBadgeItem(
     val packageName: String,
+    val appName: String,
     val count: Int,
-    val icon: ImageBitmap? = null
+    val icon: ImageBitmap? = null,
+    val entries: List<NotificationEntryDetail> = emptyList()
 )
 
 @Immutable
@@ -20,7 +32,7 @@ data class NotificationBadgesUiState(
 )
 
 /**
- * Pure, privacy-safe notification metadata descriptor (contains no notification text/content).
+ * Pure notification metadata descriptor for filtering & grouping.
  */
 data class NotificationBadgeCandidate(
     val packageName: String,
@@ -28,13 +40,18 @@ data class NotificationBadgeCandidate(
     val isOngoing: Boolean,
     val isGroupSummary: Boolean,
     val isForegroundService: Boolean,
-    val category: String?
+    val category: String?,
+    val key: String = "",
+    val title: String = "",
+    val text: String = "",
+    val hasContentIntent: Boolean = false
 )
 
 data class AggregatedBadgeSummary(
     val packageName: String,
     val count: Int,
-    val latestPostTime: Long
+    val latestPostTime: Long,
+    val entries: List<NotificationEntryDetail>
 )
 
 data class AggregatedBadgesResult(
@@ -59,7 +76,8 @@ object NotificationBadgeAggregator {
     fun aggregate(
         candidates: List<NotificationBadgeCandidate>,
         ownPackageName: String,
-        maxApps: Int = 5
+        maxApps: Int = 5,
+        maxEntriesPerApp: Int = 5
     ): AggregatedBadgesResult {
         val grouped = LinkedHashMap<String, MutableList<NotificationBadgeCandidate>>()
         for (item in candidates) {
@@ -72,10 +90,20 @@ object NotificationBadgeAggregator {
 
         val sorted = grouped.entries
             .map { (pkg, list) ->
+                val sortedList = list.sortedByDescending { it.postTime }
                 AggregatedBadgeSummary(
                     packageName = pkg,
                     count = list.size,
-                    latestPostTime = list.maxOf { it.postTime }
+                    latestPostTime = sortedList.first().postTime,
+                    entries = sortedList.take(maxEntriesPerApp).map { c ->
+                        NotificationEntryDetail(
+                            key = c.key,
+                            title = c.title,
+                            text = c.text,
+                            postTimeMs = c.postTime,
+                            hasContentIntent = c.hasContentIntent
+                        )
+                    }
                 )
             }
             .sortedByDescending { it.latestPostTime }
@@ -118,6 +146,18 @@ object NotificationBadgeStore {
         } else if (isUiVisible) {
             StandByNotificationListenerService.requestBadgeRefresh()
         }
+    }
+
+    fun openNotification(context: Context, key: String?, packageName: String): Boolean {
+        return StandByNotificationListenerService.openNotification(context, key, packageName)
+    }
+
+    fun dismissNotification(key: String) {
+        StandByNotificationListenerService.dismissNotification(key)
+    }
+
+    fun dismissPackage(packageName: String) {
+        StandByNotificationListenerService.dismissPackage(packageName)
     }
 
     internal fun update(newState: NotificationBadgesUiState) {

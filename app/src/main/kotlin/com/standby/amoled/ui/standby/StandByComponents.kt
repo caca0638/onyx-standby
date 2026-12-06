@@ -77,6 +77,7 @@ import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.ChargingGreen
+import com.standby.amoled.ui.theme.ClockFonts
 import com.standby.amoled.ui.theme.NightRedPrimary
 import com.standby.amoled.ui.theme.NightRedSecondary
 import com.standby.amoled.ui.theme.NightRedSurface
@@ -106,13 +107,15 @@ private val PaletteAnimSpec = tween<Color>(durationMillis = 550)
 @Composable
 fun rememberStandByPalette(
     settings: StandBySettings,
-    isAodDimmed: Boolean = false
+    isAodDimmed: Boolean = false,
+    accentOverride: Color? = null
 ): StandByPalette {
     val isNight = settings.nightMode
+    val resolvedAccent = accentOverride ?: settings.resolvedAccentColor
 
     val basePrimary = if (isNight) NightRedPrimary else TextPrimary
     val baseSecondary = if (isNight) NightRedSecondary else TextSecondary
-    val baseAccent = if (isNight) NightRedPrimary else settings.accentPreset.color
+    val baseAccent = if (isNight) NightRedPrimary else resolvedAccent
     val baseCardBg = if (isNight) NightRedSurface else SurfaceCard
     val baseCardBorder = if (isNight) NightRedSecondary.copy(alpha = 0.35f) else SurfaceCardBorder
     val baseCharging = if (isNight) NightRedPrimary else ChargingGreen
@@ -193,7 +196,7 @@ fun BatteryPill(
         modifier = modifier,
         shape = RoundedCornerShape(999.dp),
         color = palette.cardBg.copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, ringColor.copy(alpha = if (battery.isCharging) 0.55f else 0.25f))
+        border = BorderStroke(1.dp, ringColor.copy(alpha = if (battery.isCharging) 0.34f else 0.22f))
     ) {
         Row(
             modifier = Modifier.padding(
@@ -315,8 +318,8 @@ fun DigitalClockBlock(
                 color = palette.primaryText,
                 fontSize = digitSize,
                 lineHeight = digitSize * 0.95f,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Black,
+                fontFamily = ClockFonts.DisplayHeavy,
                 style = TabularNumStyle,
                 maxLines = 1,
                 softWrap = false
@@ -331,8 +334,8 @@ fun DigitalClockBlock(
                 color = palette.primaryText,
                 fontSize = digitSize,
                 lineHeight = digitSize * 0.95f,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Black,
+                fontFamily = ClockFonts.DisplayHeavy,
                 style = TabularNumStyle,
                 maxLines = 1,
                 softWrap = false
