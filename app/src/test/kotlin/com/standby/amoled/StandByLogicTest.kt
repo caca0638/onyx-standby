@@ -395,14 +395,20 @@ class StandByLogicTest {
 
     @Test
     fun clockFaceGeometryTablesAndOrbitalAnglesAreExact() {
-        // 60-tick LUT: index 0 is 12 o'clock (0, -1), index 15 is 3 o'clock (1, 0)
+        // 60-tick & 12-hour LUTs
         assertEquals(60, ClockFaceGeometry.ANALOG_TICK_COS.size)
+        assertEquals(12, ClockFaceGeometry.ANALOG_HOUR_COS.size)
         assertEquals(0f, ClockFaceGeometry.ANALOG_TICK_COS[0], 0.001f)
         assertEquals(-1f, ClockFaceGeometry.ANALOG_TICK_SIN[0], 0.001f)
         assertEquals(1f, ClockFaceGeometry.ANALOG_TICK_COS[15], 0.001f)
         assertEquals(0f, ClockFaceGeometry.ANALOG_TICK_SIN[15], 0.001f)
+        assertEquals(1f, ClockFaceGeometry.ANALOG_HOUR_COS[3], 0.001f)
+        assertEquals(0f, ClockFaceGeometry.ANALOG_HOUR_SIN[3], 0.001f)
 
-        // Every digit 0..9 has a non-empty 5x7 dot-matrix grid
+        // Proportional Dot-Matrix widths: '1' is 3 columns wide, '0'..'9' (others) are 5 columns wide
+        assertEquals(3, ClockFaceGeometry.dotMatrixColsForDigit(1))
+        assertEquals(5, ClockFaceGeometry.dotMatrixColsForDigit(9))
+        assertTrue(ClockFaceGeometry.dotMatrixTotalCols(1, 9, 0, 7) < ClockFaceGeometry.dotMatrixTotalCols(2, 3, 5, 9))
         for (d in 0..9) {
             val grid = ClockFaceGeometry.dotMatrixGridForDigit(d)
             assertEquals(7, grid.size)

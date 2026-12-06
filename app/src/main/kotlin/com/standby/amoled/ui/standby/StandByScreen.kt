@@ -912,27 +912,21 @@ private fun GiantClockPage(
             .fillMaxSize()
             .padding(
                 horizontal = metrics.horizontalPaddingDp.dp,
-                vertical = metrics.verticalPaddingDp.dp
+                vertical = (metrics.verticalPaddingDp * 0.72f).dp
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top status strip: Battery + Next Alarm
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BatteryPill(battery = battery, palette = palette, compact = alarm.triggerTimeMs != null)
-            AlarmPill(
-                alarm = alarm,
-                use24Hour = settings.use24Hour,
-                clockState = clockState,
-                palette = palette
-            )
-        }
+        // Whisper-minimal frameless top strip: Date • Battery • Next Alarm (zero heavy chrome competing with clock)
+        WhisperMinimalStatusStrip(
+            clockState = clockState,
+            battery = battery,
+            alarm = alarm,
+            use24Hour = settings.use24Hour,
+            palette = palette
+        )
 
-        // Giant Center Clock (respects selected ClockStyle)
+        // Giant Center Clock (commands the screen like iPhone StandBy; date already in top strip)
         StandByClockBlock(
             clockState = clockState,
             settings = settings,
@@ -943,7 +937,8 @@ private fun GiantClockPage(
             canvasHeight = metrics.giantCanvasClockHeightDp.dp,
             isAodDimmed = isAodDimmed,
             isActive = isClockVisible,
-            showDate = true,
+            showDate = settings.clockStyle == com.standby.amoled.data.ClockStyle.ANALOG ||
+                settings.clockStyle == com.standby.amoled.data.ClockStyle.ORBITAL,
             showSeconds = showSeconds,
             centered = true
         )
@@ -952,7 +947,7 @@ private fun GiantClockPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(36.dp)
                 .graphicsLayer { alpha = bottomStripAlphaState.value },
             horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically

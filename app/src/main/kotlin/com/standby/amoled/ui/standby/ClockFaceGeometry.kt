@@ -15,7 +15,6 @@ data class OrbitalAngles(
  */
 object ClockFaceGeometry {
 
-    const val DOT_MATRIX_COLS = 5
     const val DOT_MATRIX_ROWS = 7
 
     // 60-minute unit circle LUT (index 0 = 12 o'clock / -90 deg)
@@ -26,31 +25,42 @@ object ClockFaceGeometry {
         sin((i * 6.0 - 90.0) * (PI / 180.0)).toFloat()
     }
 
+    // 12-hour numeral unit circle LUT (index 0 = "12", index 1 = "1", ..., index 11 = "11")
+    val ANALOG_HOUR_COS: FloatArray = FloatArray(12) { i ->
+        cos((i * 30.0 - 90.0) * (PI / 180.0)).toFloat()
+    }
+    val ANALOG_HOUR_SIN: FloatArray = FloatArray(12) { i ->
+        sin((i * 30.0 - 90.0) * (PI / 180.0)).toFloat()
+    }
+
     /**
-     * Hand-crafted 5x7 rounded LED dot-matrix bitmasks for digits 0..9.
-     * Bit 4 = leftmost column, bit 0 = rightmost column.
+     * Proportional-width LED dot-matrix bitmasks for digits 0..9 (digit '1' uses 3 columns,
+     * eliminating the awkward wide gap seen in fixed-5-column matrices).
+     * Highest bit (cols - 1) = leftmost column, bit 0 = rightmost column.
      */
+    private val DOT_MATRIX_COLS: IntArray = intArrayOf(5, 3, 5, 5, 5, 5, 5, 5, 5, 5)
+
     private val DOT_MATRIX_DIGITS: Array<IntArray> = arrayOf(
-        // 0
+        // 0 (5 cols)
         intArrayOf(0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110),
-        // 1
-        intArrayOf(0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110),
-        // 2
+        // 1 (3 cols — crisp proportional width!)
+        intArrayOf(0b010, 0b110, 0b010, 0b010, 0b010, 0b010, 0b111),
+        // 2 (5 cols)
         intArrayOf(0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111),
-        // 3
+        // 3 (5 cols)
         intArrayOf(0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110),
-        // 4
+        // 4 (5 cols)
         intArrayOf(0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010),
-        // 5
+        // 5 (5 cols)
         intArrayOf(0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110),
-        // 6
+        // 6 (5 cols)
         intArrayOf(0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110),
-        // 7
+        // 7 (5 cols)
         intArrayOf(0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000),
-        // 8
+        // 8 (5 cols)
         intArrayOf(0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110),
-        // 9
-        intArrayOf(0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110)
+        // 9 (5 cols — balanced lower hook mirroring '6')
+        intArrayOf(0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b10001, 0b01110)
     )
 
     /**
@@ -79,14 +89,26 @@ object ClockFaceGeometry {
         SEG_A or SEG_B or SEG_C or SEG_D or SEG_F or SEG_G // 9
     )
 
+    fun dotMatrixColsForDigit(digit: Int): Int {
+        return DOT_MATRIX_COLS[digit.coerceIn(0, 9)]
+    }
+
     fun dotMatrixGridForDigit(digit: Int): IntArray {
         return DOT_MATRIX_DIGITS[digit.coerceIn(0, 9)]
     }
 
+    fun dotMatrixTotalCols(h1: Int, h2: Int, m1: Int, m2: Int): Float {
+        return dotMatrixColsForDigit(h1) + 1.2f +
+            dotMatrixColsForDigit(h2) + 2.4f +
+            dotMatrixColsForDigit(m1) + 1.2f +
+            dotMatrixColsForDigit(m2)
+    }
+
     fun isDotActive(digit: Int, row: Int, col: Int): Boolean {
-        if (row !in 0 until DOT_MATRIX_ROWS || col !in 0 until DOT_MATRIX_COLS) return false
+        val cols = dotMatrixColsForDigit(digit)
+        if (row !in 0 until DOT_MATRIX_ROWS || col !in 0 until cols) return false
         val mask = dotMatrixGridForDigit(digit)[row]
-        val bit = (DOT_MATRIX_COLS - 1) - col
+        val bit = (cols - 1) - col
         return ((mask shr bit) and 1) == 1
     }
 

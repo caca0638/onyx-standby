@@ -50,20 +50,21 @@ data class StandByLayoutMetrics(
                 val contentWidth = (safeW - hPad * 2f).coerceAtLeast(280f)
                 val leftColWidth = ((contentWidth - gap) * 0.52f).coerceAtLeast(180f)
 
-                val splitNormalTargetDp = minOf(safeH * 0.29f, leftColWidth * 0.305f).coerceIn(66f, 124f)
-                val splitCompactTargetDp = (splitNormalTargetDp * 0.82f).coerceIn(54f, 102f)
+                val splitNormalTargetDp = minOf(safeH * 0.30f, leftColWidth * 0.285f).coerceIn(64f, 120f)
+                val splitCompactTargetDp = (splitNormalTargetDp * 0.80f).coerceIn(52f, 96f)
 
-                val giantNormalTargetDp = minOf(safeH * 0.43f, contentWidth * 0.235f).coerceIn(88f, 184f)
-                val giantCompactTargetDp = (giantNormalTargetDp * 0.83f).coerceIn(72f, 152f)
+                // iPhone StandBy-scale sculptural giant clock (~56-72% vertical presence, safely bounded by width)
+                val giantNormalTargetDp = minOf(safeH * 0.56f, contentWidth * 0.275f).coerceIn(104f, 232f)
+                val giantCompactTargetDp = (giantNormalTargetDp * 0.80f).coerceIn(82f, 184f)
 
                 val spotlightClockTargetDp = (safeH * 0.082f).coerceIn(24f, 36f)
-                val splitAnalog = minOf(safeH * 0.52f, leftColWidth * 0.64f).coerceIn(148f, 218f)
-                val giantAnalog = minOf(safeH * 0.64f, contentWidth * 0.40f).coerceIn(186f, 276f)
+                val splitAnalog = minOf(safeH * 0.56f, leftColWidth * 0.68f).coerceIn(154f, 232f)
+                val giantAnalog = minOf(safeH * 0.76f, contentWidth * 0.46f).coerceIn(210f, 324f)
 
                 val splitCanvasW = (leftColWidth * 0.94f).coerceIn(210f, 390f)
-                val splitCanvasH = minOf(safeH * 0.34f, splitCanvasW * 0.36f).coerceIn(84f, 140f)
-                val giantCanvasW = (contentWidth * 0.72f).coerceIn(300f, 590f)
-                val giantCanvasH = minOf(safeH * 0.46f, giantCanvasW * 0.34f).coerceIn(112f, 200f)
+                val splitCanvasH = minOf(safeH * 0.36f, splitCanvasW * 0.36f).coerceIn(86f, 144f)
+                val giantCanvasW = (contentWidth * 0.82f).coerceIn(320f, 670f)
+                val giantCanvasH = minOf(safeH * 0.54f, giantCanvasW * 0.34f).coerceIn(132f, 232f)
 
                 val pomodoroRing = minOf(safeH * 0.66f, contentWidth * 0.36f).coerceIn(184f, 264f)
                 val splitArt = (safeH * 0.19f).coerceIn(56f, 82f)
