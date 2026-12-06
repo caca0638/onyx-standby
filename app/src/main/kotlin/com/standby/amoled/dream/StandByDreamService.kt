@@ -1,0 +1,129 @@
+package com.standby.amoled.dream
+
+import android.service.dreams.DreamService
+import android.view.WindowManager
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.standby.amoled.data.StandByPreferences
+import com.standby.amoled.media.MediaPlaybackMonitor
+import com.standby.amoled.system.StandByAutoTriggerService
+import com.standby.amoled.system.WindowDisplayHelper
+import com.standby.amoled.ui.standby.StandByScreen
+import com.standby.amoled.ui.theme.AMOLEDStandByTheme
+
+/**
+ * Android Screen Saver (DreamService) entry point.
+ * Automatically activates when the Samsung S25 FE is charging and the screen times out
+ * once selected under Settings -> Display -> Screen saver -> AMOLED StandBy.
+ */
+class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val store = ViewModelStore()
+
+    private lateinit var preferences: StandByPreferences
+    private lateinit var mediaMonitor: MediaPlaybackMonitor
+
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
+
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    override val viewModelStore: ViewModelStore
+        get() = store
+
+    override fun onCreate() {
+        super.onCreate()
+        savedStateRegistryController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        preferences = StandByPreferences(this)
+        mediaMonitor = MediaPlaybackMonitor(this)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isInteractive = true
+        isFullscreen = true
+        isScreenBright = true
+
+        window?.let { win ->
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            WindowDisplayHelper.applyLowRefreshRate(win)
+            WindowInsetsControllerCompat(win, win.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            win.decorView.setViewTreeLifecycleOwner(this)
+            win.decorView.setViewTreeSavedStateRegistryOwner(this)
+            win.decorView.setViewTreeViewModelStoreOwner(this)
+        }
+
+        val composeView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewTreeLifecycleOwner(this@StandByDreamService)
+            setViewTreeSavedStateRegistryOwner(this@StandByDreamService)
+            setViewTreeViewModelStoreOwner(this@StandByDreamService)
+            setContent {
+                AMOLEDStandByTheme {
+                    StandByScreen(
+                        preferences = preferences,
+                        mediaMonitor = mediaMonitor,
+                        isDreamMode = true,
+                        onExitDream = { finish() },
+                        onAutoAodEnabledChanged = { enabled ->
+                            StandByAutoTriggerService.syncServiceState(this@StandByDreamService, enabled)
+                        },
+                        onBrightnessChanged = { level ->
+                            applyWindowBrightness(level)
+                        }
+                    )
+                }
+            }
+        }
+
+        setContentView(composeView)
+    }
+
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        window?.let { WindowDisplayHelper.applyLowRefreshRate(it) }
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    override fun onDreamingStopped() {
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        super.onDreamingStopped()
+    }
+
+    override fun onDetachedFromWindow() {
+        mediaMonitor.release()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        store.clear()
+        super.onDetachedFromWindow()
+    }
+
+    private fun applyWindowBrightness(level: Float) {
+        val win = window ?: return
+        WindowDisplayHelper.applyBrightness(win, level)
+    }
+}

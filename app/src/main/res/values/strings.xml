@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">AMOLED StandBy</string>
+    <string name="dream_name">AMOLED StandBy</string>
+    <string name="notification_listener_label">AMOLED StandBy Müzik ve Bildirimler</string>
+    <string name="qs_tile_label">Oto-AOD</string>
+</resources>

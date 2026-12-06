@@ -1,0 +1,461 @@
+package com.standby.amoled
+
+import com.standby.amoled.data.ClockStyle
+import com.standby.amoled.data.StandBySettings
+import com.standby.amoled.media.MediaPlaybackUiState
+import com.standby.amoled.media.NotificationBadgeAggregator
+import com.standby.amoled.media.NotificationBadgeCandidate
+import com.standby.amoled.system.AlarmMonitor
+import com.standby.amoled.system.BatteryState
+import com.standby.amoled.system.ChargeSource
+import com.standby.amoled.system.ClockTicker
+import com.standby.amoled.system.OrientationClassifier
+import com.standby.amoled.system.PhonePosture
+import com.standby.amoled.system.PomodoroPhase
+import com.standby.amoled.system.PomodoroPreset
+import com.standby.amoled.system.PomodoroState
+import com.standby.amoled.system.WindowDisplayHelper
+import com.standby.amoled.ui.standby.StandByLayoutMetrics
+import com.standby.amoled.ui.theme.AccentPreset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class StandByLogicTest {
+
+    @Test
+    fun accentPresetFallsBackToAmberOnUnknownId() {
+        assertEquals(AccentPreset.AMBER, AccentPreset.fromId("unknown"))
+        assertEquals(AccentPreset.ICE_BLUE, AccentPreset.fromId("ice"))
+    }
+
+    @Test
+    fun mediaPositionAdvancesWhenPlaying() {
+        val state = MediaPlaybackUiState(
+            hasPermission = true,
+            hasActiveSession = true,
+            isPlaying = true,
+            durationMs = 180_000L,
+            positionMs = 30_000L,
+            lastPositionUpdateElapsedMs = 10_000L,
+            playbackSpeed = 1f
+        )
+
+        assertEquals(45_000L, state.currentPositionMs(nowElapsedMs = 25_000L))
+        assertEquals(180_000L, state.currentPositionMs(nowElapsedMs = 999_999L))
+    }
+
+    @Test
+    fun mediaPositionStaysFixedWhenPaused() {
+        val state = MediaPlaybackUiState(
+            hasPermission = true,
+            hasActiveSession = true,
+            isPlaying = false,
+            durationMs = 180_000L,
+            positionMs = 42_000L,
+            lastPositionUpdateElapsedMs = 10_000L,
+            playbackSpeed = 1f
+        )
+
+        assertEquals(42_000L, state.currentPositionMs(nowElapsedMs = 50_000L))
+    }
+
+    @Test
+    fun orientationClassifierDetectsLandscapePortraitFlatAndFaceDown() {
+        // Sideways left and right (including tilted desk stand)
+        assertEquals(PhonePosture.LANDSCAPE, OrientationClassifier.classify(ax = 9.5f, ay = 0.5f, az = 1.5f))
+        assertEquals(PhonePosture.LANDSCAPE, OrientationClassifier.classify(ax = -6.8f, ay = 1.2f, az = 6.9f))
+
+        // Upright portrait
+        assertEquals(PhonePosture.PORTRAIT, OrientationClassifier.classify(ax = 0.4f, ay = 9.6f, az = 1.2f))
+
+        // Flat face up on desk
+        assertEquals(PhonePosture.FLAT_UP, OrientationClassifier.classify(ax = 0.2f, ay = 0.3f, az = 9.7f))
+
+        // Face down on table
+        assertEquals(PhonePosture.FACE_DOWN, OrientationClassifier.classify(ax = 0.3f, ay = 0.4f, az = -9.6f))
+    }
+
+    @Test
+    fun triggerAndAutoCloseRespectProximityAndPosture() {
+        assertTrue(OrientationClassifier.shouldTriggerStandBy(PhonePosture.LANDSCAPE, isProximityNear = false))
+        assertFalse(OrientationClassifier.shouldTriggerStandBy(PhonePosture.LANDSCAPE, isProximityNear = true))
+        assertFalse(OrientationClassifier.shouldTriggerStandBy(PhonePosture.PORTRAIT, isProximityNear = false))
+        assertFalse(OrientationClassifier.shouldTriggerStandBy(PhonePosture.FLAT_UP, isProximityNear = false))
+
+        assertTrue(OrientationClassifier.shouldAutoCloseStandBy(PhonePosture.PORTRAIT, isProximityNear = false))
+        assertTrue(OrientationClassifier.shouldAutoCloseStandBy(PhonePosture.LANDSCAPE, isProximityNear = true))
+        assertTrue(OrientationClassifier.shouldAutoCloseStandBy(PhonePosture.FACE_DOWN, isProximityNear = false))
+        assertFalse(OrientationClassifier.shouldAutoCloseStandBy(PhonePosture.LANDSCAPE, isProximityNear = false))
+    }
+
+    @Test
+    fun screenOffEligibilitySupportsBatteryAndPreventsPowerButtonLoop() {
+        // Works on battery when chargingOnly is false
+        assertTrue(
+            OrientationClassifier.isEligibleForScreenOffTrigger(
+                autoAodEnabled = true,
+                chargingOnly = false,
+                isCharging = false,
+                wasStandByForeground = false,
+                elapsedSinceDismissMs = 5_000L
+            )
+        )
+
+        // Blocked on battery when chargingOnly is true
+        assertFalse(
+            OrientationClassifier.isEligibleForScreenOffTrigger(
+                autoAodEnabled = true,
+                chargingOnly = true,
+                isCharging = false,
+                wasStandByForeground = false,
+                elapsedSinceDismissMs = 5_000L
+            )
+        )
+
+        // Does not re-trigger if StandBy was already on screen when user pressed power button
+        assertFalse(
+            OrientationClassifier.isEligibleForScreenOffTrigger(
+                autoAodEnabled = true,
+                chargingOnly = false,
+                isCharging = true,
+                wasStandByForeground = true,
+                elapsedSinceDismissMs = 5_000L
+            )
+        )
+
+        // Respects dismiss cooldown
+        assertFalse(
+            OrientationClassifier.isEligibleForScreenOffTrigger(
+                autoAodEnabled = true,
+                chargingOnly = false,
+                isCharging = true,
+                wasStandByForeground = false,
+                elapsedSinceDismissMs = 800L
+            )
+        )
+    }
+
+    @Test
+    fun clockTickerAlignsToMinutesUnlessSecondsVisiblyActive() {
+        assertFalse(ClockTicker.shouldTickEverySecond(showSeconds = false, isAodDimmed = false))
+        assertFalse(ClockTicker.shouldTickEverySecond(showSeconds = true, isAodDimmed = true))
+        assertTrue(ClockTicker.shouldTickEverySecond(showSeconds = true, isAodDimmed = false))
+
+        // 15 seconds into a minute -> 45,000 ms until next minute
+        assertEquals(45_000L, ClockTicker.nextTickDelayMs(epochMs = 75_000L, tickEverySecond = false))
+        // Exact minute boundary -> full 60,000 ms
+        assertEquals(60_000L, ClockTicker.nextTickDelayMs(epochMs = 120_000L, tickEverySecond = false))
+        // Very close to boundary -> clamped to at least 50 ms
+        assertEquals(50L, ClockTicker.nextTickDelayMs(epochMs = 119_990L, tickEverySecond = false))
+
+        // Per-second mode: 250 ms into a second -> 750 ms
+        assertEquals(750L, ClockTicker.nextTickDelayMs(epochMs = 10_250L, tickEverySecond = true))
+        assertEquals(1_000L, ClockTicker.nextTickDelayMs(epochMs = 10_000L, tickEverySecond = true))
+    }
+
+    @Test
+    fun sensorWatchEarlyExitsForStableNonLandscapeAndPocket() {
+        assertTrue(OrientationClassifier.isDefinitiveNonLandscape(PhonePosture.PORTRAIT, isProximityNear = false))
+        assertTrue(OrientationClassifier.isDefinitiveNonLandscape(PhonePosture.FACE_DOWN, isProximityNear = false))
+        assertTrue(OrientationClassifier.isDefinitiveNonLandscape(PhonePosture.FLAT_UP, isProximityNear = false))
+        assertTrue(OrientationClassifier.isDefinitiveNonLandscape(PhonePosture.LANDSCAPE, isProximityNear = true))
+        assertFalse(OrientationClassifier.isDefinitiveNonLandscape(PhonePosture.LANDSCAPE, isProximityNear = false))
+        assertFalse(OrientationClassifier.isDefinitiveNonLandscape(PhonePosture.INTERMEDIATE, isProximityNear = false))
+
+        // Pocket/proximity exits quickly (~350ms)
+        assertFalse(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.INTERMEDIATE,
+                isProximityNear = true,
+                nonLandscapeHeldMs = 200L
+            )
+        )
+        assertTrue(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.INTERMEDIATE,
+                isProximityNear = true,
+                nonLandscapeHeldMs = 350L
+            )
+        )
+
+        // Upright portrait / flat table exits after ~1.35s
+        assertFalse(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.PORTRAIT,
+                isProximityNear = false,
+                nonLandscapeHeldMs = 1000L
+            )
+        )
+        assertTrue(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.PORTRAIT,
+                isProximityNear = false,
+                nonLandscapeHeldMs = 1350L
+            )
+        )
+        assertTrue(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.FLAT_UP,
+                isProximityNear = false,
+                nonLandscapeHeldMs = 1400L
+            )
+        )
+
+        // Never early-exits while phone is landscape or being rotated
+        assertFalse(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.LANDSCAPE,
+                isProximityNear = false,
+                nonLandscapeHeldMs = 5000L
+            )
+        )
+        assertFalse(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.INTERMEDIATE,
+                isProximityNear = false,
+                nonLandscapeHeldMs = 5000L
+            )
+        )
+    }
+
+    @Test
+    fun batteryStateOnlyTracksVisibleUiFields() {
+        val a = BatteryState(levelPercent = 82, isCharging = true, isFull = false, chargeSource = ChargeSource.AC)
+        val b = BatteryState(levelPercent = 82, isCharging = true, isFull = false, chargeSource = ChargeSource.AC)
+        val c = a.copy(levelPercent = 83)
+        assertEquals(a, b)
+        assertFalse(a == c)
+    }
+
+    @Test
+    fun brightnessMinimumAndMediaEndBoundsAreConsistent() {
+        assertEquals(0.015f, WindowDisplayHelper.MIN_WINDOW_BRIGHTNESS, 0.0001f)
+        assertTrue(StandBySettings().aodBrightnessLevel >= WindowDisplayHelper.MIN_WINDOW_BRIGHTNESS)
+
+        val zeroDuration = MediaPlaybackUiState(
+            hasPermission = true,
+            hasActiveSession = true,
+            isPlaying = true,
+            durationMs = 0L,
+            positionMs = 12_000L,
+            lastPositionUpdateElapsedMs = 1_000L
+        )
+        assertEquals(0L, zeroDuration.currentPositionMs(nowElapsedMs = 20_000L))
+    }
+
+    @Test
+    fun layoutMetricsScaleAcrossCompactStandardAndLargePhones() {
+        val compact = StandByLayoutMetrics.compute(widthDp = 640f, heightDp = 360f, isLandscape = true)
+        val standard = StandByLayoutMetrics.compute(widthDp = 850f, heightDp = 390f, isLandscape = true)
+        val large = StandByLayoutMetrics.compute(widthDp = 960f, heightDp = 440f, isLandscape = true)
+
+        assertTrue(compact.splitClockNormalSp < standard.splitClockNormalSp)
+        assertTrue(standard.giantClockNormalSp < large.giantClockNormalSp)
+        assertTrue(compact.spotlightArtworkDp < standard.spotlightArtworkDp)
+        assertTrue(compact.splitClockCompactSp < compact.splitClockNormalSp)
+
+        // Large system fontScale must compensate so rendered clock size stays bounded
+        val scaledFont = StandByLayoutMetrics.compute(
+            widthDp = 850f,
+            heightDp = 390f,
+            isLandscape = true,
+            fontScale = 1.4f
+        )
+        assertEquals(standard.splitClockNormalSp, scaledFont.splitClockNormalSp * 1.4f, 0.05f)
+        assertEquals(standard.giantClockNormalSp, scaledFont.giantClockNormalSp * 1.4f, 0.05f)
+    }
+
+    @Test
+    fun refreshRateSelectorPrefersSmooth60HzOverChoppyLowHzModes() {
+        // LTPO / cinema phones exposing 24/30/48/60/120Hz should select 60Hz, not 24Hz
+        assertEquals(60f, WindowDisplayHelper.selectPreferredRefreshRate(listOf(24f, 30f, 48f, 60f, 120f))!!, 0.01f)
+        // Standard 60/120Hz phone selects 60Hz
+        assertEquals(60f, WindowDisplayHelper.selectPreferredRefreshRate(listOf(60f, 120f))!!, 0.01f)
+        // 90Hz/120Hz-only panel selects 90Hz
+        assertEquals(90f, WindowDisplayHelper.selectPreferredRefreshRate(listOf(90f, 120f))!!, 0.01f)
+        // Unusual panel with only sub-58Hz modes falls back to highest available
+        assertEquals(48f, WindowDisplayHelper.selectPreferredRefreshRate(listOf(24f, 48f))!!, 0.01f)
+    }
+
+    @Test
+    fun pocketProtectionStillnessAndLowBatteryGuardWorkAccurately() {
+        // Calm 1g reading resting on desk is stationary
+        assertTrue(
+            OrientationClassifier.isStationarySample(
+                ax = 9.75f, ay = 0.2f, az = 0.8f,
+                prevAx = 9.72f, prevAy = 0.25f, prevAz = 0.78f
+            )
+        )
+        // Phone swinging into pocket (high delta or >1g acceleration) is NOT stationary
+        assertFalse(
+            OrientationClassifier.isStationarySample(
+                ax = 12.4f, ay = 1.5f, az = 1.2f,
+                prevAx = 9.7f, prevAy = 0.2f, prevAz = 0.8f
+            )
+        )
+        assertFalse(
+            OrientationClassifier.isStationarySample(
+                ax = 8.1f, ay = 1.4f, az = 5.4f,
+                prevAx = 9.6f, prevAy = 0.2f, prevAz = 0.9f
+            )
+        )
+
+        // Dark nightstand (0.5 lux) + stationary + not covered -> NOT a pocket, triggers cleanly
+        assertFalse(OrientationClassifier.isLikelyInPocket(isProximityNear = false, ambientLux = 0.5f, isStationary = true))
+        assertTrue(
+            OrientationClassifier.shouldTriggerStandBy(
+                posture = PhonePosture.LANDSCAPE,
+                isProximityNear = false,
+                ambientLux = 0.5f,
+                isStationary = true
+            )
+        )
+
+        // Dark (0.5 lux) + moving -> pocket! Must NOT trigger and SHOULD auto-close
+        assertTrue(OrientationClassifier.isLikelyInPocket(isProximityNear = false, ambientLux = 0.5f, isStationary = false))
+        assertFalse(
+            OrientationClassifier.shouldTriggerStandBy(
+                posture = PhonePosture.LANDSCAPE,
+                isProximityNear = false,
+                ambientLux = 0.5f,
+                isStationary = false
+            )
+        )
+        assertTrue(
+            OrientationClassifier.shouldAutoCloseStandBy(
+                posture = PhonePosture.LANDSCAPE,
+                isProximityNear = false,
+                ambientLux = 0.5f,
+                isStationary = false
+            )
+        )
+
+        // Low battery guard blocks <= 15% on battery, allows when charging or guard disabled
+        assertFalse(
+            OrientationClassifier.isEligibleForScreenOffTrigger(
+                autoAodEnabled = true,
+                chargingOnly = false,
+                isCharging = false,
+                wasStandByForeground = false,
+                elapsedSinceDismissMs = 5_000L,
+                lowBatteryGuardEnabled = true,
+                batteryLevelPercent = 14
+            )
+        )
+        assertTrue(
+            OrientationClassifier.isEligibleForScreenOffTrigger(
+                autoAodEnabled = true,
+                chargingOnly = false,
+                isCharging = true,
+                wasStandByForeground = false,
+                elapsedSinceDismissMs = 5_000L,
+                lowBatteryGuardEnabled = true,
+                batteryLevelPercent = 10
+            )
+        )
+        assertTrue(
+            OrientationClassifier.isEligibleForScreenOffTrigger(
+                autoAodEnabled = true,
+                chargingOnly = false,
+                isCharging = false,
+                wasStandByForeground = false,
+                elapsedSinceDismissMs = 5_000L,
+                lowBatteryGuardEnabled = false,
+                batteryLevelPercent = 10
+            )
+        )
+    }
+
+    @Test
+    fun clockStyleCyclesAndFallsBackSafely() {
+        assertEquals(ClockStyle.BOLD_DIGITAL, ClockStyle.fromId("unknown"))
+        assertEquals(ClockStyle.ANALOG, ClockStyle.fromId("analog"))
+        assertEquals(ClockStyle.RETRO_FLIP, ClockStyle.fromId("flip"))
+        assertEquals(ClockStyle.ULTRA_MINIMAL, ClockStyle.fromId("minimal"))
+
+        assertEquals(ClockStyle.ANALOG, ClockStyle.BOLD_DIGITAL.next())
+        assertEquals(ClockStyle.RETRO_FLIP, ClockStyle.ANALOG.next())
+        assertEquals(ClockStyle.ULTRA_MINIMAL, ClockStyle.RETRO_FLIP.next())
+        assertEquals(ClockStyle.BOLD_DIGITAL, ClockStyle.ULTRA_MINIMAL.next())
+    }
+
+    @Test
+    fun alarmMonitorFormatsNearAndFutureAlarms() {
+        val zone = ZoneId.of("Europe/Istanbul")
+        val now = ZonedDateTime.of(2026, 12, 6, 22, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val tomorrowMorning = ZonedDateTime.of(2026, 12, 7, 7, 30, 0, 0, zone).toInstant().toEpochMilli()
+        val threeDaysLater = ZonedDateTime.of(2026, 12, 9, 8, 15, 0, 0, zone).toInstant().toEpochMilli()
+
+        assertEquals("07:30", AlarmMonitor.formatAlarmLabel(tomorrowMorning, now, use24Hour = true, zoneId = zone))
+        val multiDay = AlarmMonitor.formatAlarmLabel(threeDaysLater, now, use24Hour = true, zoneId = zone)
+        assertTrue(multiDay.endsWith("08:15") && multiDay.length > 5)
+    }
+
+    @Test
+    fun notificationBadgeAggregatorFiltersNoiseGroupsByPackageAndCapsCount() {
+        val ownPkg = "com.standby.amoled"
+        val candidates = listOf(
+            // Filtered noise
+            NotificationBadgeCandidate(ownPkg, 900L, false, false, false, null),
+            NotificationBadgeCandidate("com.spotify.music", 850L, true, false, false, "transport"),
+            NotificationBadgeCandidate("com.whatsapp", 800L, false, true, false, "msg"), // group summary
+            NotificationBadgeCandidate("com.android.systemui", 790L, false, false, true, "sys"),
+            // Valid notifications (6 unique apps, WhatsApp has 2)
+            NotificationBadgeCandidate("com.whatsapp", 700L, false, false, false, "msg"),
+            NotificationBadgeCandidate("com.whatsapp", 650L, false, false, false, "msg"),
+            NotificationBadgeCandidate("com.instagram.android", 600L, false, false, false, "social"),
+            NotificationBadgeCandidate("org.telegram.messenger", 500L, false, false, false, "msg"),
+            NotificationBadgeCandidate("com.google.android.gm", 400L, false, false, false, "email"),
+            NotificationBadgeCandidate("com.Slack", 300L, false, false, false, "msg"),
+            NotificationBadgeCandidate("com.old.app", 200L, false, false, false, "msg")
+        )
+
+        val result = NotificationBadgeAggregator.aggregate(candidates, ownPackageName = ownPkg, maxApps = 5)
+        assertEquals(5, result.items.size)
+        assertEquals(1, result.overflowCount)
+        assertEquals("com.whatsapp", result.items[0].packageName)
+        assertEquals(2, result.items[0].count)
+        assertEquals("com.instagram.android", result.items[1].packageName)
+    }
+
+    @Test
+    fun pomodoroEngineCountdownPauseAdvanceAndAodIntervalsWork() {
+        val initial = PomodoroState(preset = PomodoroPreset.CLASSIC)
+        assertEquals(25 * 60_000L, initial.remainingMs(1_000L))
+
+        val running = initial.start(nowElapsedMs = 10_000L)
+        assertTrue(running.isRunning)
+        assertEquals(25 * 60_000L - 5_000L, running.remainingMs(15_000L))
+
+        val paused = running.pause(nowElapsedMs = 70_000L)
+        assertFalse(paused.isRunning)
+        assertEquals(24 * 60_000L, paused.remainingMs(999_999L))
+
+        val completed = paused.advancePhase(completedNaturally = true)
+        assertEquals(PomodoroPhase.BREAK, completed.phase)
+        assertEquals(1, completed.completedFocusSessions)
+        assertEquals(5 * 60_000L, completed.remainingMs(0L))
+
+        // Tick intervals: 1s awake, 60s AOD dimmed
+        assertEquals(750L, PomodoroState.nextTickDelayMs(remainingMs = 120_750L, isAodDimmed = false))
+        assertEquals(15_000L, PomodoroState.nextTickDelayMs(remainingMs = 135_000L, isAodDimmed = true))
+        assertEquals(60_000L, PomodoroState.nextTickDelayMs(remainingMs = 120_000L, isAodDimmed = true))
+
+        // Formatting: exact seconds awake, minute-rounded in AOD dimmed
+        assertEquals("24:15", PomodoroState.formatCountdown(24 * 60_000L + 15_000L, isAodDimmed = false))
+        assertEquals("25:00", PomodoroState.formatCountdown(24 * 60_000L + 15_000L, isAodDimmed = true))
+    }
+
+    @Test
+    fun layoutMetricsScaleAnalogAndPomodoroRingsAcrossPhones() {
+        val compact = StandByLayoutMetrics.compute(widthDp = 640f, heightDp = 360f, isLandscape = true)
+        val large = StandByLayoutMetrics.compute(widthDp = 960f, heightDp = 440f, isLandscape = true)
+        assertTrue(compact.splitAnalogSizeDp < large.splitAnalogSizeDp)
+        assertTrue(compact.giantAnalogSizeDp < large.giantAnalogSizeDp)
+        assertTrue(compact.pomodoroRingSizeDp < large.pomodoroRingSizeDp)
+    }
+}

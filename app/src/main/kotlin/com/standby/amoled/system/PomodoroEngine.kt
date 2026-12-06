@@ -1,0 +1,140 @@
+package com.standby.amoled.system
+
+import androidx.compose.runtime.Immutable
+
+@Immutable
+enum class PomodoroPhase(val labelTr: String) {
+    FOCUS("ODAKLANMA"),
+    BREAK("MOLA")
+}
+
+@Immutable
+data class PomodoroPreset(
+    val id: String,
+    val label: String,
+    val focusMinutes: Int,
+    val breakMinutes: Int
+) {
+    val focusDurationMs: Long get() = focusMinutes * 60_000L
+    val breakDurationMs: Long get() = breakMinutes * 60_000L
+
+    companion object {
+        val CLASSIC = PomodoroPreset("classic", "25 / 5", 25, 5)
+        val DEEP = PomodoroPreset("deep", "50 / 10", 50, 10)
+        val SPRINT = PomodoroPreset("sprint", "15 / 5", 15, 5)
+        val ALL = listOf(CLASSIC, DEEP, SPRINT)
+    }
+}
+
+/**
+ * Pure, monotonic elapsedRealtime-anchored Pomodoro countdown engine.
+ * Guarantees zero drift and supports minute-aligned ticks in dimmed AOD mode.
+ */
+@Immutable
+data class PomodoroState(
+    val preset: PomodoroPreset = PomodoroPreset.CLASSIC,
+    val phase: PomodoroPhase = PomodoroPhase.FOCUS,
+    val isRunning: Boolean = false,
+    val pausedRemainingMs: Long = PomodoroPreset.CLASSIC.focusDurationMs,
+    val endElapsedMs: Long = 0L,
+    val completedFocusSessions: Int = 0
+) {
+    val totalDurationMs: Long
+        get() = when (phase) {
+            PomodoroPhase.FOCUS -> preset.focusDurationMs
+            PomodoroPhase.BREAK -> preset.breakDurationMs
+        }
+
+    fun remainingMs(nowElapsedMs: Long): Long {
+        if (!isRunning) return pausedRemainingMs.coerceIn(0L, totalDurationMs)
+        return (endElapsedMs - nowElapsedMs).coerceAtLeast(0L)
+    }
+
+    fun progressFraction(nowElapsedMs: Long): Float {
+        val total = totalDurationMs.coerceAtLeast(1L)
+        val remaining = remainingMs(nowElapsedMs)
+        return (1f - (remaining.toFloat() / total.toFloat())).coerceIn(0f, 1f)
+    }
+
+    fun start(nowElapsedMs: Long): PomodoroState {
+        if (isRunning) return this
+        val startFrom = if (pausedRemainingMs <= 0L) totalDurationMs else pausedRemainingMs
+        return copy(
+            isRunning = true,
+            pausedRemainingMs = startFrom,
+            endElapsedMs = nowElapsedMs + startFrom
+        )
+    }
+
+    fun pause(nowElapsedMs: Long): PomodoroState {
+        if (!isRunning) return this
+        return copy(
+            isRunning = false,
+            pausedRemainingMs = remainingMs(nowElapsedMs),
+            endElapsedMs = 0L
+        )
+    }
+
+    fun reset(): PomodoroState {
+        return copy(
+            isRunning = false,
+            pausedRemainingMs = totalDurationMs,
+            endElapsedMs = 0L
+        )
+    }
+
+    fun selectPreset(newPreset: PomodoroPreset): PomodoroState {
+        return PomodoroState(
+            preset = newPreset,
+            phase = PomodoroPhase.FOCUS,
+            isRunning = false,
+            pausedRemainingMs = newPreset.focusDurationMs,
+            endElapsedMs = 0L,
+            completedFocusSessions = completedFocusSessions
+        )
+    }
+
+    fun advancePhase(completedNaturally: Boolean = false): PomodoroState {
+        val nextPhase = if (phase == PomodoroPhase.FOCUS) PomodoroPhase.BREAK else PomodoroPhase.FOCUS
+        val nextTotal = if (nextPhase == PomodoroPhase.FOCUS) preset.focusDurationMs else preset.breakDurationMs
+        val sessions = if (completedNaturally && phase == PomodoroPhase.FOCUS) {
+            completedFocusSessions + 1
+        } else {
+            completedFocusSessions
+        }
+        return copy(
+            phase = nextPhase,
+            isRunning = false,
+            pausedRemainingMs = nextTotal,
+            endElapsedMs = 0L,
+            completedFocusSessions = sessions
+        )
+    }
+
+    companion object {
+        fun nextTickDelayMs(remainingMs: Long, isAodDimmed: Boolean): Long {
+            if (remainingMs <= 0L) return 0L
+            if (!isAodDimmed) {
+                val remainder = remainingMs % 1_000L
+                val delay = if (remainder == 0L) 1_000L else remainder
+                return delay.coerceAtLeast(50L).coerceAtMost(remainingMs)
+            }
+            // In dimmed AOD mode, wake only on minute boundaries (or at exact end) to save power
+            val remainder = remainingMs % 60_000L
+            val delay = if (remainder == 0L) 60_000L else remainder
+            return delay.coerceAtLeast(250L).coerceAtMost(remainingMs)
+        }
+
+        fun formatCountdown(remainingMs: Long, isAodDimmed: Boolean): String {
+            val safeMs = remainingMs.coerceAtLeast(0L)
+            if (isAodDimmed && safeMs > 60_000L) {
+                val ceilMinutes = ((safeMs + 59_999L) / 60_000L).toInt()
+                return "${ceilMinutes.toString().padStart(2, '0')}:00"
+            }
+            val totalSeconds = ((safeMs + 999L) / 1_000L).toInt()
+            val minutes = totalSeconds / 60
+            val seconds = totalSeconds % 60
+            return "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+        }
+    }
+}

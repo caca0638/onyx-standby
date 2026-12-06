@@ -1,0 +1,129 @@
+package com.standby.amoled.data
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.core.content.edit
+import com.standby.amoled.ui.theme.AccentPreset
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+@Immutable
+enum class ClockStyle(val id: String, val labelTr: String) {
+    BOLD_DIGITAL("bold", "Dev Dijital"),
+    ANALOG("analog", "Analog"),
+    RETRO_FLIP("flip", "Flip Saat"),
+    ULTRA_MINIMAL("minimal", "İnce Minimal");
+
+    fun next(): ClockStyle {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+
+    companion object {
+        fun fromId(id: String?): ClockStyle {
+            return entries.firstOrNull { it.id == id } ?: BOLD_DIGITAL
+        }
+    }
+}
+
+@Immutable
+data class StandBySettings(
+    val accentPreset: AccentPreset = AccentPreset.AMBER,
+    val clockStyle: ClockStyle = ClockStyle.BOLD_DIGITAL,
+    val nightMode: Boolean = false,
+    val use24Hour: Boolean = true,
+    val showSeconds: Boolean = false,
+    val burnInProtection: Boolean = true,
+    val brightnessLevel: Float = 0.7f, // 0.05f..1.0f normal StandBy brightness
+    val defaultPage: Int = 0,
+    val autoAodEnabled: Boolean = true,
+    val autoAodChargingOnly: Boolean = false,
+    val lowBatteryGuardEnabled: Boolean = true,
+    val aodBrightnessLevel: Float = 0.06f, // 0.015f..0.35f dimmed AOD brightness
+    val autoCloseOnPortrait: Boolean = true,
+    val showNextAlarm: Boolean = true,
+    val showNotificationBadges: Boolean = true,
+    val showPomodoroPage: Boolean = true,
+    val gesturesEnabled: Boolean = true
+)
+
+class StandByPreferences(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<StandBySettings> = _settings.asStateFlow()
+
+    private fun load(): StandBySettings {
+        return StandBySettings(
+            accentPreset = AccentPreset.fromId(prefs.getString(KEY_ACCENT, AccentPreset.AMBER.id)),
+            clockStyle = ClockStyle.fromId(prefs.getString(KEY_CLOCK_STYLE, ClockStyle.BOLD_DIGITAL.id)),
+            nightMode = prefs.getBoolean(KEY_NIGHT_MODE, false),
+            use24Hour = prefs.getBoolean(KEY_USE_24H, true),
+            showSeconds = prefs.getBoolean(KEY_SHOW_SECONDS, false),
+            burnInProtection = prefs.getBoolean(KEY_BURN_IN, true),
+            brightnessLevel = prefs.getFloat(KEY_BRIGHTNESS, 0.7f).coerceIn(0.05f, 1.0f),
+            defaultPage = prefs.getInt(KEY_DEFAULT_PAGE, 0).coerceIn(0, 3),
+            autoAodEnabled = prefs.getBoolean(KEY_AUTO_AOD_ENABLED, true),
+            autoAodChargingOnly = prefs.getBoolean(KEY_AUTO_AOD_CHARGING_ONLY, false),
+            lowBatteryGuardEnabled = prefs.getBoolean(KEY_LOW_BATTERY_GUARD, true),
+            aodBrightnessLevel = prefs.getFloat(KEY_AOD_BRIGHTNESS, 0.06f).coerceIn(0.015f, 0.35f),
+            autoCloseOnPortrait = prefs.getBoolean(KEY_AUTO_CLOSE_PORTRAIT, true),
+            showNextAlarm = prefs.getBoolean(KEY_SHOW_NEXT_ALARM, true),
+            showNotificationBadges = prefs.getBoolean(KEY_SHOW_NOTIFICATION_BADGES, true),
+            showPomodoroPage = prefs.getBoolean(KEY_SHOW_POMODORO_PAGE, true),
+            gesturesEnabled = prefs.getBoolean(KEY_GESTURES_ENABLED, true)
+        )
+    }
+
+    fun update(transform: (StandBySettings) -> StandBySettings) {
+        val current = _settings.value
+        val updated = transform(current)
+        if (updated == current) return
+        _settings.value = updated
+        prefs.edit {
+            putString(KEY_ACCENT, updated.accentPreset.id)
+            putString(KEY_CLOCK_STYLE, updated.clockStyle.id)
+            putBoolean(KEY_NIGHT_MODE, updated.nightMode)
+            putBoolean(KEY_USE_24H, updated.use24Hour)
+            putBoolean(KEY_SHOW_SECONDS, updated.showSeconds)
+            putBoolean(KEY_BURN_IN, updated.burnInProtection)
+            putFloat(KEY_BRIGHTNESS, updated.brightnessLevel)
+            putInt(KEY_DEFAULT_PAGE, updated.defaultPage)
+            putBoolean(KEY_AUTO_AOD_ENABLED, updated.autoAodEnabled)
+            putBoolean(KEY_AUTO_AOD_CHARGING_ONLY, updated.autoAodChargingOnly)
+            putBoolean(KEY_LOW_BATTERY_GUARD, updated.lowBatteryGuardEnabled)
+            putFloat(KEY_AOD_BRIGHTNESS, updated.aodBrightnessLevel)
+            putBoolean(KEY_AUTO_CLOSE_PORTRAIT, updated.autoCloseOnPortrait)
+            putBoolean(KEY_SHOW_NEXT_ALARM, updated.showNextAlarm)
+            putBoolean(KEY_SHOW_NOTIFICATION_BADGES, updated.showNotificationBadges)
+            putBoolean(KEY_SHOW_POMODORO_PAGE, updated.showPomodoroPage)
+            putBoolean(KEY_GESTURES_ENABLED, updated.gesturesEnabled)
+        }
+    }
+
+    fun reload() {
+        _settings.value = load()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "amoled_standby_prefs"
+        private const val KEY_ACCENT = "accent"
+        private const val KEY_CLOCK_STYLE = "clock_style"
+        private const val KEY_NIGHT_MODE = "night_mode"
+        private const val KEY_USE_24H = "use_24h"
+        private const val KEY_SHOW_SECONDS = "show_seconds"
+        private const val KEY_BURN_IN = "burn_in"
+        private const val KEY_BRIGHTNESS = "brightness"
+        private const val KEY_DEFAULT_PAGE = "default_page"
+        private const val KEY_AUTO_AOD_ENABLED = "auto_aod_enabled"
+        private const val KEY_AUTO_AOD_CHARGING_ONLY = "auto_aod_charging_only"
+        private const val KEY_LOW_BATTERY_GUARD = "low_battery_guard"
+        private const val KEY_AOD_BRIGHTNESS = "aod_brightness"
+        private const val KEY_AUTO_CLOSE_PORTRAIT = "auto_close_portrait"
+        private const val KEY_SHOW_NEXT_ALARM = "show_next_alarm"
+        private const val KEY_SHOW_NOTIFICATION_BADGES = "show_notification_badges"
+        private const val KEY_SHOW_POMODORO_PAGE = "show_pomodoro_page"
+        private const val KEY_GESTURES_ENABLED = "gestures_enabled"
+    }
+}
