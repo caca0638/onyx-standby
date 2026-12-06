@@ -19,6 +19,10 @@ data class StandByLayoutMetrics(
     val spotlightClockSp: Float,
     val splitAnalogSizeDp: Float,
     val giantAnalogSizeDp: Float,
+    val splitCanvasClockWidthDp: Float,
+    val splitCanvasClockHeightDp: Float,
+    val giantCanvasClockWidthDp: Float,
+    val giantCanvasClockHeightDp: Float,
     val pomodoroRingSizeDp: Float,
     val splitArtworkDp: Float,
     val spotlightArtworkDp: Float,
@@ -53,8 +57,14 @@ data class StandByLayoutMetrics(
                 val giantCompactTargetDp = (giantNormalTargetDp * 0.83f).coerceIn(72f, 152f)
 
                 val spotlightClockTargetDp = (safeH * 0.082f).coerceIn(24f, 36f)
-                val splitAnalog = minOf(safeH * 0.50f, leftColWidth * 0.62f).coerceIn(144f, 212f)
-                val giantAnalog = minOf(safeH * 0.62f, contentWidth * 0.38f).coerceIn(180f, 264f)
+                val splitAnalog = minOf(safeH * 0.52f, leftColWidth * 0.64f).coerceIn(148f, 218f)
+                val giantAnalog = minOf(safeH * 0.64f, contentWidth * 0.40f).coerceIn(186f, 276f)
+
+                val splitCanvasW = (leftColWidth * 0.94f).coerceIn(210f, 390f)
+                val splitCanvasH = minOf(safeH * 0.34f, splitCanvasW * 0.36f).coerceIn(84f, 140f)
+                val giantCanvasW = (contentWidth * 0.72f).coerceIn(300f, 590f)
+                val giantCanvasH = minOf(safeH * 0.46f, giantCanvasW * 0.34f).coerceIn(112f, 200f)
+
                 val pomodoroRing = minOf(safeH * 0.66f, contentWidth * 0.36f).coerceIn(184f, 264f)
                 val splitArt = (safeH * 0.19f).coerceIn(56f, 82f)
                 val spotlightArt = minOf(safeH * 0.56f, contentWidth * 0.28f).coerceIn(144f, 236f)
@@ -73,6 +83,10 @@ data class StandByLayoutMetrics(
                     spotlightClockSp = spotlightClockTargetDp / effectiveFontScale,
                     splitAnalogSizeDp = splitAnalog,
                     giantAnalogSizeDp = giantAnalog,
+                    splitCanvasClockWidthDp = splitCanvasW,
+                    splitCanvasClockHeightDp = splitCanvasH,
+                    giantCanvasClockWidthDp = giantCanvasW,
+                    giantCanvasClockHeightDp = giantCanvasH,
                     pomodoroRingSizeDp = pomodoroRing,
                     splitArtworkDp = splitArt,
                     spotlightArtworkDp = spotlightArt,
@@ -84,6 +98,7 @@ data class StandByLayoutMetrics(
             } else {
                 val hPad = (safeW * 0.06f).coerceIn(18f, 28f)
                 val vPad = (safeH * 0.04f).coerceIn(20f, 36f)
+                val contentW = (safeW - hPad * 2f).coerceAtLeast(260f)
                 val splitNormalTargetDp = (safeW * 0.23f).coerceIn(66f, 96f)
                 val splitCompactTargetDp = (splitNormalTargetDp * 0.84f).coerceIn(56f, 82f)
                 val giantNormalTargetDp = (safeW * 0.27f).coerceIn(80f, 118f)
@@ -91,6 +106,10 @@ data class StandByLayoutMetrics(
                 val spotlightClockTargetDp = (safeW * 0.08f).coerceIn(24f, 34f)
                 val splitAnalog = minOf(safeW * 0.46f, safeH * 0.26f).coerceIn(150f, 210f)
                 val giantAnalog = minOf(safeW * 0.64f, safeH * 0.36f).coerceIn(190f, 270f)
+                val splitCanvasW = (contentW * 0.88f).coerceIn(220f, 340f)
+                val splitCanvasH = (splitCanvasW * 0.34f).coerceIn(80f, 120f)
+                val giantCanvasW = (contentW * 0.94f).coerceIn(250f, 380f)
+                val giantCanvasH = (giantCanvasW * 0.36f).coerceIn(92f, 140f)
                 val pomodoroRing = minOf(safeW * 0.62f, safeH * 0.34f).coerceIn(190f, 260f)
                 val spotlightArt = minOf(safeW * 0.52f, safeH * 0.28f).coerceIn(150f, 216f)
 
@@ -105,6 +124,10 @@ data class StandByLayoutMetrics(
                     spotlightClockSp = spotlightClockTargetDp / effectiveFontScale,
                     splitAnalogSizeDp = splitAnalog,
                     giantAnalogSizeDp = giantAnalog,
+                    splitCanvasClockWidthDp = splitCanvasW,
+                    splitCanvasClockHeightDp = splitCanvasH,
+                    giantCanvasClockWidthDp = giantCanvasW,
+                    giantCanvasClockHeightDp = giantCanvasH,
                     pomodoroRingSizeDp = pomodoroRing,
                     splitArtworkDp = (safeW * 0.18f).coerceIn(60f, 78f),
                     spotlightArtworkDp = spotlightArt,

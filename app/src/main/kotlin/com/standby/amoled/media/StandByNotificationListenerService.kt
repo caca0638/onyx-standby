@@ -34,7 +34,7 @@ class StandByNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         activeInstance = this
-        if (NotificationBadgeStore.isUiVisible) {
+        if (NotificationBadgeStore.isUiVisible && NotificationBadgeStore.isEnabled) {
             scheduleRefresh(immediate = true)
         }
     }
@@ -57,13 +57,13 @@ class StandByNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        // Zero background work while StandBy UI is not visible on screen
-        if (!NotificationBadgeStore.isUiVisible) return
+        // Zero background work while StandBy UI is not visible or badges are disabled
+        if (!NotificationBadgeStore.isUiVisible || !NotificationBadgeStore.isEnabled) return
         scheduleRefresh(immediate = false)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (!NotificationBadgeStore.isUiVisible) return
+        if (!NotificationBadgeStore.isUiVisible || !NotificationBadgeStore.isEnabled) return
         scheduleRefresh(immediate = false)
     }
 

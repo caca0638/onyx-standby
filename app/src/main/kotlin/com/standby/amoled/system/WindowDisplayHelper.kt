@@ -54,7 +54,8 @@ object WindowDisplayHelper {
                     params.preferredDisplayModeId = chosenMode.modeId
                     changed = true
                 }
-                val targetHz = minOf(chosenMode.refreshRate, TARGET_SMOOTH_REFRESH_HZ)
+                // Match chosenMode.refreshRate exactly so 90Hz-only panels don't conflict with modeId
+                val targetHz = chosenMode.refreshRate
                 if (abs(params.preferredRefreshRate - targetHz) > 0.5f) {
                     params.preferredRefreshRate = targetHz
                     changed = true

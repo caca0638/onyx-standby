@@ -21,6 +21,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.media.MediaPlaybackMonitor
 import com.standby.amoled.system.StandByAutoTriggerService
+import com.standby.amoled.system.StandByRuntimeState
 import com.standby.amoled.system.WindowDisplayHelper
 import com.standby.amoled.ui.standby.StandByScreen
 import com.standby.amoled.ui.theme.AMOLEDStandByTheme
@@ -104,12 +105,14 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
+        StandByRuntimeState.markForeground(isAodSession = false)
         window?.let { WindowDisplayHelper.applyLowRefreshRate(it) }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
 
     override fun onDreamingStopped() {
+        StandByRuntimeState.markPaused()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         super.onDreamingStopped()

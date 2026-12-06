@@ -15,6 +15,7 @@ import com.standby.amoled.system.PomodoroPhase
 import com.standby.amoled.system.PomodoroPreset
 import com.standby.amoled.system.PomodoroState
 import com.standby.amoled.system.WindowDisplayHelper
+import com.standby.amoled.ui.standby.ClockFaceGeometry
 import com.standby.amoled.ui.standby.StandByLayoutMetrics
 import com.standby.amoled.ui.theme.AccentPreset
 import org.junit.Assert.assertEquals
@@ -371,16 +372,58 @@ class StandByLogicTest {
     }
 
     @Test
-    fun clockStyleCyclesAndFallsBackSafely() {
+    fun clockStyleCyclesAllEightStylesAndFallsBackSafely() {
         assertEquals(ClockStyle.BOLD_DIGITAL, ClockStyle.fromId("unknown"))
+        assertEquals(8, ClockStyle.entries.size)
         assertEquals(ClockStyle.ANALOG, ClockStyle.fromId("analog"))
         assertEquals(ClockStyle.RETRO_FLIP, ClockStyle.fromId("flip"))
         assertEquals(ClockStyle.ULTRA_MINIMAL, ClockStyle.fromId("minimal"))
+        assertEquals(ClockStyle.DOT_MATRIX, ClockStyle.fromId("dot_matrix"))
+        assertEquals(ClockStyle.HOLLOW_OUTLINE, ClockStyle.fromId("hollow"))
+        assertEquals(ClockStyle.ORBITAL, ClockStyle.fromId("orbital"))
+        assertEquals(ClockStyle.SEVEN_SEGMENT, ClockStyle.fromId("vfd"))
 
-        assertEquals(ClockStyle.ANALOG, ClockStyle.BOLD_DIGITAL.next())
-        assertEquals(ClockStyle.RETRO_FLIP, ClockStyle.ANALOG.next())
-        assertEquals(ClockStyle.ULTRA_MINIMAL, ClockStyle.RETRO_FLIP.next())
-        assertEquals(ClockStyle.BOLD_DIGITAL, ClockStyle.ULTRA_MINIMAL.next())
+        var cursor = ClockStyle.BOLD_DIGITAL
+        val visited = mutableSetOf<ClockStyle>()
+        repeat(ClockStyle.entries.size) {
+            visited.add(cursor)
+            cursor = cursor.next()
+        }
+        assertEquals(ClockStyle.entries.size, visited.size)
+        assertEquals(ClockStyle.BOLD_DIGITAL, cursor)
+    }
+
+    @Test
+    fun clockFaceGeometryTablesAndOrbitalAnglesAreExact() {
+        // 60-tick LUT: index 0 is 12 o'clock (0, -1), index 15 is 3 o'clock (1, 0)
+        assertEquals(60, ClockFaceGeometry.ANALOG_TICK_COS.size)
+        assertEquals(0f, ClockFaceGeometry.ANALOG_TICK_COS[0], 0.001f)
+        assertEquals(-1f, ClockFaceGeometry.ANALOG_TICK_SIN[0], 0.001f)
+        assertEquals(1f, ClockFaceGeometry.ANALOG_TICK_COS[15], 0.001f)
+        assertEquals(0f, ClockFaceGeometry.ANALOG_TICK_SIN[15], 0.001f)
+
+        // Every digit 0..9 has a non-empty 5x7 dot-matrix grid
+        for (d in 0..9) {
+            val grid = ClockFaceGeometry.dotMatrixGridForDigit(d)
+            assertEquals(7, grid.size)
+            assertTrue(grid.any { it != 0 })
+        }
+
+        // 7-segment masks: 8 turns on all 7 segments, 1 turns on only B and C
+        assertEquals(0b1111111, ClockFaceGeometry.sevenSegmentMaskForDigit(8))
+        assertEquals(ClockFaceGeometry.SEG_B or ClockFaceGeometry.SEG_C, ClockFaceGeometry.sevenSegmentMaskForDigit(1))
+
+        // Orbital angles at 06:30 in 12h mode -> hour ~54% (195 deg), minute 50% (180 deg)
+        val angles = ClockFaceGeometry.orbitalAngles(
+            hour24 = 6,
+            minute = 30,
+            second = 15,
+            use24Hour = false,
+            showSeconds = false
+        )
+        assertEquals(180f, angles.minuteSweepDeg, 0.5f)
+        assertEquals(195f, angles.hourSweepDeg, 0.5f)
+        assertEquals(null, angles.secondAngleDeg)
     }
 
     @Test
@@ -451,11 +494,13 @@ class StandByLogicTest {
     }
 
     @Test
-    fun layoutMetricsScaleAnalogAndPomodoroRingsAcrossPhones() {
+    fun layoutMetricsScaleAnalogCanvasAndPomodoroRingsAcrossPhones() {
         val compact = StandByLayoutMetrics.compute(widthDp = 640f, heightDp = 360f, isLandscape = true)
         val large = StandByLayoutMetrics.compute(widthDp = 960f, heightDp = 440f, isLandscape = true)
         assertTrue(compact.splitAnalogSizeDp < large.splitAnalogSizeDp)
         assertTrue(compact.giantAnalogSizeDp < large.giantAnalogSizeDp)
+        assertTrue(compact.splitCanvasClockWidthDp < large.splitCanvasClockWidthDp)
+        assertTrue(compact.giantCanvasClockWidthDp < large.giantCanvasClockWidthDp)
         assertTrue(compact.pomodoroRingSizeDp < large.pomodoroRingSizeDp)
     }
 }

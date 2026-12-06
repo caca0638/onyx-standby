@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -378,45 +379,51 @@ fun StandBySettingsOverlay(
                     letterSpacing = 1.4.sp
                 )
 
-                // Clock Styles
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Saat Stili",
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                // Live AMOLED Clock Styles Preview Gallery (4x2 landscape / 2x4 portrait, zero-tick static previews)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ClockStyle.entries.forEach { style ->
-                            val selected = settings.clockStyle == style
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) accent.copy(alpha = 0.2f) else SurfaceCard,
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) accent else SurfaceCardBorder
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        onUpdateSettings { it.copy(clockStyle = style) }
-                                    }
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
+                        Text(
+                            text = "Saat Kadranı Galerisi",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = settings.clockStyle.labelTr,
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val columns = if (maxWidth >= 440.dp) 4 else 2
+                        val rows = remember(columns) { ClockStyle.entries.chunked(columns) }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rows.forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = style.labelTr,
-                                        color = if (selected) accent else TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1
-                                    )
+                                    rowItems.forEach { style ->
+                                        ClockStylePreviewCard(
+                                            style = style,
+                                            selected = settings.clockStyle == style,
+                                            accent = accent,
+                                            isNight = settings.nightMode,
+                                            use24Hour = settings.use24Hour,
+                                            onClick = {
+                                                onUpdateSettings { it.copy(clockStyle = style) }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(columns - rowItems.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }

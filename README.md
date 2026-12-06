@@ -15,7 +15,7 @@ Samsung Galaxy S25 FE (120 Hz AMOLED) için yazılmış, saatlerce açık kalabi
 | Müzik Sahnesi | Albüm kapağı odaklı tam ekran medya görünümü |
 | Odak | Pomodoro sayacı (kapatılabilir) |
 
-**Saat yüzleri:** Dev Dijital, Analog, Flip Saat, İnce Minimal
+**Saat yüzleri (8):** StandBy Dev, İsviçre Analog, Mekanik Flip, Galeri İnce, Dot-Matrix, Neon Kontur, Yörünge, Retro VFD
 **Vurgu renkleri:** Saf Beyaz, Amber, Buz Mavi, Zümrüt, Lavanta, Kızıl
 
 **Sistem entegrasyonları:**

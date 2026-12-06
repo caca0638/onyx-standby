@@ -99,9 +99,23 @@ object NotificationBadgeStore {
     var isUiVisible: Boolean = false
         private set
 
+    @Volatile
+    var isEnabled: Boolean = true
+        private set
+
     fun setUiVisible(visible: Boolean) {
         isUiVisible = visible
-        if (visible) {
+        if (visible && isEnabled) {
+            StandByNotificationListenerService.requestBadgeRefresh()
+        }
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        if (isEnabled == enabled) return
+        isEnabled = enabled
+        if (!enabled) {
+            clear()
+        } else if (isUiVisible) {
             StandByNotificationListenerService.requestBadgeRefresh()
         }
     }

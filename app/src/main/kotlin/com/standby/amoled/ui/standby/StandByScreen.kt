@@ -128,7 +128,13 @@ fun StandByScreen(
     var previewBrightnessOverride by remember { mutableStateOf<Float?>(null) }
     var brightnessHudPercent by remember { mutableStateOf<Int?>(null) }
     var brightnessHudTrigger by remember { mutableIntStateOf(0) }
+    var styleToastLabel by remember { mutableStateOf<String?>(null) }
+    var styleToastTrigger by remember { mutableIntStateOf(0) }
     var pomodoroState by remember { mutableStateOf(PomodoroState()) }
+
+    LaunchedEffect(settings.showNotificationBadges) {
+        NotificationBadgeStore.setEnabled(settings.showNotificationBadges)
+    }
 
     LaunchedEffect(isAodSession, aodSessionToken) {
         if (isAodSession) {
@@ -137,6 +143,7 @@ fun StandByScreen(
             showSettings = false
             previewBrightnessOverride = null
             brightnessHudPercent = null
+            styleToastLabel = null
         }
     }
 
@@ -151,6 +158,13 @@ fun StandByScreen(
         if (brightnessHudPercent != null) {
             delay(1200L)
             brightnessHudPercent = null
+        }
+    }
+
+    LaunchedEffect(styleToastTrigger) {
+        if (styleToastLabel != null) {
+            delay(1500L)
+            styleToastLabel = null
         }
     }
 
@@ -410,6 +424,8 @@ fun StandByScreen(
                     }
             ) { page ->
                 val isPageActive = isLifecycleResumed && pagerState.settledPage == page
+                val isClockVisible = isLifecycleResumed &&
+                    (pagerState.settledPage == page || pagerState.isScrollInProgress)
                 when (page) {
                     0 -> SplitStandByPage(
                         clockState = clockState,
@@ -423,6 +439,7 @@ fun StandByScreen(
                         isLandscape = isLandscape,
                         isAodDimmed = isAodDimmed,
                         isPageActive = isPageActive,
+                        isClockVisible = isClockVisible,
                         showSeconds = showSecondsEffectively,
                         onPlayPause = onPlayPause,
                         onNext = onNext,
@@ -440,6 +457,8 @@ fun StandByScreen(
                         palette = palette,
                         metrics = metrics,
                         isAodDimmed = isAodDimmed,
+                        isClockVisible = isClockVisible,
+                        hideBottomStrip = showHud && !showSettings,
                         showSeconds = showSecondsEffectively,
                         onPlayPause = onPlayPause
                     )
@@ -475,9 +494,14 @@ fun StandByScreen(
             }
         }
 
-        // Transient gesture brightness feedback pill (top start — never overlaps battery pill or top-right HUD)
+        // Transient top-start feedback pill (brightness gesture or quick clock-style switch)
+        val topStartPillText = when {
+            brightnessHudPercent != null -> "Parlaklık %${brightnessHudPercent ?: 0}"
+            styleToastLabel != null -> styleToastLabel
+            else -> null
+        }
         AnimatedVisibility(
-            visible = brightnessHudPercent != null && !showSettings,
+            visible = topStartPillText != null && !showSettings,
             enter = fadeIn(tween(140)),
             exit = fadeOut(tween(260)),
             modifier = Modifier
@@ -496,13 +520,17 @@ fun StandByScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.BrightnessMedium,
+                        imageVector = if (brightnessHudPercent != null) {
+                            Icons.Rounded.BrightnessMedium
+                        } else {
+                            Icons.Rounded.Schedule
+                        },
                         contentDescription = null,
                         tint = palette.accent,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Parlaklık %${brightnessHudPercent ?: 0}",
+                        text = topStartPillText.orEmpty(),
                         color = palette.primaryText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -534,7 +562,10 @@ fun StandByScreen(
                     // Quick one-tap clock style cycler
                     IconButton(
                         onClick = {
-                            preferences.update { it.copy(clockStyle = it.clockStyle.next()) }
+                            val nextStyle = settings.clockStyle.next()
+                            preferences.update { it.copy(clockStyle = nextStyle) }
+                            styleToastLabel = nextStyle.labelTr
+                            styleToastTrigger++
                             hudTrigger++
                         }
                     ) {
@@ -699,6 +730,7 @@ private fun SplitStandByPage(
     isLandscape: Boolean,
     isAodDimmed: Boolean,
     isPageActive: Boolean,
+    isClockVisible: Boolean,
     showSeconds: Boolean,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -736,7 +768,10 @@ private fun SplitStandByPage(
                     palette = palette,
                     digitSize = clockSize,
                     analogSize = metrics.splitAnalogSizeDp.dp,
+                    canvasWidth = metrics.splitCanvasClockWidthDp.dp,
+                    canvasHeight = metrics.splitCanvasClockHeightDp.dp,
                     isAodDimmed = isAodDimmed,
+                    isActive = isClockVisible,
                     showDate = true,
                     showSeconds = showSeconds,
                     centered = false
@@ -797,7 +832,10 @@ private fun SplitStandByPage(
                     palette = palette,
                     digitSize = clockSize,
                     analogSize = metrics.splitAnalogSizeDp.dp,
+                    canvasWidth = metrics.splitCanvasClockWidthDp.dp,
+                    canvasHeight = metrics.splitCanvasClockHeightDp.dp,
                     isAodDimmed = isAodDimmed,
+                    isActive = isClockVisible,
                     showDate = true,
                     showSeconds = showSeconds,
                     centered = true
@@ -853,6 +891,8 @@ private fun GiantClockPage(
     palette: StandByPalette,
     metrics: StandByLayoutMetrics,
     isAodDimmed: Boolean,
+    isClockVisible: Boolean,
+    hideBottomStrip: Boolean,
     showSeconds: Boolean,
     onPlayPause: () -> Unit
 ) {
@@ -861,6 +901,11 @@ private fun GiantClockPage(
     } else {
         metrics.giantClockNormalSp.sp
     }
+    val bottomStripAlphaState = animateFloatAsState(
+        targetValue = if (hideBottomStrip) 0f else 1f,
+        animationSpec = tween(durationMillis = 200),
+        label = "giantBottomAlpha"
+    )
 
     Column(
         modifier = Modifier
@@ -894,17 +939,21 @@ private fun GiantClockPage(
             palette = palette,
             digitSize = clockSize,
             analogSize = metrics.giantAnalogSizeDp.dp,
+            canvasWidth = metrics.giantCanvasClockWidthDp.dp,
+            canvasHeight = metrics.giantCanvasClockHeightDp.dp,
             isAodDimmed = isAodDimmed,
+            isActive = isClockVisible,
             showDate = true,
             showSeconds = showSeconds,
             centered = true
         )
 
-        // Bottom strip: Compact Now Playing pill and/or Minimal Notification Badges
+        // Bottom strip: smoothly fades while bottom PageIndicatorPill is shown so they never overlap
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp),
+                .height(42.dp)
+                .graphicsLayer { alpha = bottomStripAlphaState.value },
             horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {

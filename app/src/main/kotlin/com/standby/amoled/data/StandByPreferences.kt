@@ -10,10 +10,14 @@ import kotlinx.coroutines.flow.asStateFlow
 
 @Immutable
 enum class ClockStyle(val id: String, val labelTr: String) {
-    BOLD_DIGITAL("bold", "Dev Dijital"),
-    ANALOG("analog", "Analog"),
-    RETRO_FLIP("flip", "Flip Saat"),
-    ULTRA_MINIMAL("minimal", "İnce Minimal");
+    BOLD_DIGITAL("bold", "StandBy Dev"),
+    ANALOG("analog", "İsviçre Analog"),
+    RETRO_FLIP("flip", "Mekanik Flip"),
+    ULTRA_MINIMAL("minimal", "Galeri İnce"),
+    DOT_MATRIX("dot_matrix", "Dot-Matrix"),
+    HOLLOW_OUTLINE("hollow", "Neon Kontur"),
+    ORBITAL("orbital", "Yörünge"),
+    SEVEN_SEGMENT("vfd", "Retro VFD");
 
     fun next(): ClockStyle {
         val all = entries

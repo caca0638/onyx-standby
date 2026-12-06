@@ -13,6 +13,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             if (prefs.settings.value.autoAodEnabled) {
                 StandByAutoTriggerService.start(context)
             }
+            StandByTileService.requestTileSync(context)
         }
     }
 }
