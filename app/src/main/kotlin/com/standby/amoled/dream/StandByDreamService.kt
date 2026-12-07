@@ -18,6 +18,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.media.MediaPlaybackMonitor
 import com.standby.amoled.system.StandByAutoTriggerService
@@ -39,6 +40,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
 
     private lateinit var preferences: StandByPreferences
     private lateinit var mediaMonitor: MediaPlaybackMonitor
+    private lateinit var photoStore: PhotoThemeStore
 
     override val lifecycle: Lifecycle
         get() = lifecycleRegistry
@@ -55,6 +57,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         preferences = StandByPreferences(this)
         mediaMonitor = MediaPlaybackMonitor(this)
+        photoStore = PhotoThemeStore(this).apply { loadExisting() }
     }
 
     override fun onAttachedToWindow() {
@@ -87,6 +90,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
                     StandByScreen(
                         preferences = preferences,
                         mediaMonitor = mediaMonitor,
+                        photoStore = photoStore,
                         isDreamMode = true,
                         onExitDream = { finish() },
                         onAutoAodEnabledChanged = { enabled ->
@@ -123,6 +127,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
 
     override fun onDetachedFromWindow() {
         mediaMonitor.release()
+        photoStore.release()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         store.clear()
         super.onDetachedFromWindow()

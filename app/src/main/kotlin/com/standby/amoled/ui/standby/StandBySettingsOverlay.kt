@@ -1,13 +1,16 @@
 package com.standby.amoled.ui.standby
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,12 +23,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.Check
@@ -34,6 +40,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhonelinkSetup
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ScreenLockLandscape
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ButtonDefaults
@@ -47,9 +54,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,15 +73,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.ClockStyle
+import com.standby.amoled.data.PhotoThemeStore
+import com.standby.amoled.data.PhotoWallpaperItem
 import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.LocalStrings
+import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.AmoledColorSpectrum
+import com.standby.amoled.ui.theme.BackgroundPreset
 import com.standby.amoled.ui.theme.ChargingGreen
 import com.standby.amoled.ui.theme.SurfaceCard
 import com.standby.amoled.ui.theme.SurfaceCardBorder
@@ -85,6 +100,9 @@ private const val AOD_BRIGHTNESS_MIN = 0.015f
 private const val AOD_BRIGHTNESS_MAX = 0.35f
 private const val STANDBY_BRIGHTNESS_MIN = 0.05f
 private const val STANDBY_BRIGHTNESS_MAX = 1f
+private const val PHOTO_SCRIM_MIN = 0.35f
+private const val PHOTO_SCRIM_MAX = 0.85f
+private val PHOTO_INTERVAL_OPTIONS = listOf(0, 5, 15, 30)
 
 /** Label always matches the slider fill position, so the value never contradicts the track. */
 private fun brightnessPercent(value: Float, min: Float, max: Float): Int =
@@ -95,6 +113,10 @@ private fun brightnessPercent(value: Float, min: Float, max: Float): Int =
 fun StandBySettingsOverlay(
     settings: StandBySettings,
     previewAccentColor: Color? = null,
+    previewClockColor: Color? = null,
+    previewBackgroundColor: Color? = null,
+    photoItems: List<PhotoWallpaperItem> = emptyList(),
+    activePhotoId: String? = null,
     hasNotificationAccess: Boolean,
     hasOverlayAccess: Boolean,
     isBatteryUnrestricted: Boolean,
@@ -109,12 +131,20 @@ fun StandBySettingsOverlay(
     onOpenBatterySettings: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onAddQuickSettingsTile: () -> Unit = {},
+    onPickPhotos: (() -> Unit)? = null,
+    onSelectPhoto: (String) -> Unit = {},
+    onRemovePhoto: (String) -> Unit = {},
+    onClearPhotos: () -> Unit = {},
     onPreviewBrightness: (Float?) -> Unit = {},
     onPreviewAccent: (Color?) -> Unit = {},
+    onPreviewClockColor: (Color?) -> Unit = {},
+    onPreviewBackground: (Color?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
     val accent = previewAccentColor ?: settings.resolvedAccentColor
+    val effectiveClockColor = previewClockColor ?: settings.resolvedClockTextColor
+    val effectiveBgColor = previewBackgroundColor ?: settings.resolvedBackgroundColor
     val isSamsung = remember { Build.MANUFACTURER.equals("samsung", ignoreCase = true) }
     val deviceModel = remember { Build.MODEL?.trim().orEmpty() }
     val deviceLabel = if (deviceModel.isNotBlank()) {
@@ -128,11 +158,25 @@ fun StandBySettingsOverlay(
     var localBrightness by remember(settings.brightnessLevel) {
         mutableFloatStateOf(settings.brightnessLevel)
     }
+    var localPhotoScrim by remember(settings.photoScrimAlpha) {
+        mutableFloatStateOf(settings.photoScrimAlpha)
+    }
     var localCustomHue by remember(settings.customAccentArgb, settings.accentPreset) {
         mutableFloatStateOf(
             AmoledColorSpectrum.hueFromArgb(settings.resolvedAccentColor.toArgb())
         )
     }
+    var localClockHue by remember(settings.clockTextColorArgb) {
+        mutableFloatStateOf(
+            AmoledColorSpectrum.hueFromArgb(settings.resolvedClockTextColor.toArgb())
+        )
+    }
+    var localBackgroundHue by remember(settings.customBackgroundArgb, settings.backgroundPreset) {
+        mutableFloatStateOf(
+            AmoledColorSpectrum.hueFromArgb(settings.resolvedBackgroundColor.toArgb())
+        )
+    }
+    var selectedColorTab by remember { mutableIntStateOf(0) } // 0 = Accent, 1 = Clock, 2 = Backdrop
 
     Box(
         modifier = Modifier
@@ -280,7 +324,7 @@ fun StandBySettingsOverlay(
                         }
                     }
 
-                    // Eye-Comfort AMOLED Color Studio: 12 curated silk presets + 360° custom spectrum bar
+                    // Eye-Comfort AMOLED Color Studio 2.0: minimal 3-tab selector (Accent · Clock · Backdrop)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -293,77 +337,395 @@ fun StandBySettingsOverlay(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
-                            val activeColorLabel = if (previewAccentColor != null || settings.customAccentArgb != null) {
-                                "${strings.colorCustomPrefix} • ${AmoledColorSpectrum.formatHex(accent.toArgb())}"
-                            } else {
-                                strings.accentLabel(settings.accentPreset)
+                            val activeSummaryLabel = when (selectedColorTab) {
+                                0 -> if (previewAccentColor != null || settings.customAccentArgb != null) {
+                                    "${strings.colorCustomPrefix} • ${AmoledColorSpectrum.formatHex(accent.toArgb())}"
+                                } else {
+                                    strings.accentLabel(settings.accentPreset)
+                                }
+                                1 -> if (previewClockColor != null || settings.clockTextColorArgb != null) {
+                                    AmoledColorSpectrum.formatHex(effectiveClockColor.toArgb())
+                                } else {
+                                    strings.colorWhite
+                                }
+                                else -> if (settings.backgroundMode == BackgroundMode.PHOTO) {
+                                    strings.bgModePhoto
+                                } else if (previewBackgroundColor != null || settings.customBackgroundArgb != null) {
+                                    "${strings.colorCustomPrefix} • ${AmoledColorSpectrum.formatHex(effectiveBgColor.toArgb())}"
+                                } else {
+                                    strings.backgroundLabel(settings.backgroundPreset)
+                                }
                             }
                             Text(
-                                text = activeColorLabel,
+                                text = activeSummaryLabel,
                                 color = accent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
 
-                        val presetRows = remember { AccentPreset.entries.chunked(6) }
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            presetRows.forEach { rowPresets ->
+                        // Compact 3-tab segmented switcher matching the app's calm capsule aesthetic
+                        MinimalSegmentedTabs(
+                            labels = listOf(
+                                strings.colorTabAccent,
+                                strings.colorTabClock,
+                                strings.colorTabBackground
+                            ),
+                            selectedIndex = selectedColorTab,
+                            accent = accent,
+                            onSelect = { selectedColorTab = it }
+                        )
+
+                        when (selectedColorTab) {
+                            0 -> {
+                                // Tab 0: Accent Color (12 silk tones + 360° custom spectrum)
+                                SilkPresetCircleGrid(
+                                    selectedColorArgb = if (settings.customAccentArgb == null && previewAccentColor == null) {
+                                        settings.accentPreset.color.toArgb()
+                                    } else {
+                                        null
+                                    },
+                                    onSelectPreset = { preset ->
+                                        onPreviewAccent(null)
+                                        onUpdateSettings {
+                                            it.copy(accentPreset = preset, customAccentArgb = null)
+                                        }
+                                    }
+                                )
+                                SilkHueSpectrumBar(
+                                    hueDegrees = localCustomHue,
+                                    hintText = strings.colorSpectrumHint,
+                                    isCustomActive = settings.customAccentArgb != null || previewAccentColor != null,
+                                    onHueChanged = { newHue ->
+                                        localCustomHue = newHue
+                                        onPreviewAccent(AmoledColorSpectrum.colorFromHue(newHue))
+                                    },
+                                    onHueFinished = { finalHue ->
+                                        val finalColor = AmoledColorSpectrum.colorFromHue(finalHue)
+                                        onPreviewAccent(null)
+                                        onUpdateSettings { it.copy(customAccentArgb = finalColor.toArgb()) }
+                                    }
+                                )
+                            }
+
+                            1 -> {
+                                // Tab 1: Clock Numeral Color (default Silk White chip + 12 silk tones + 360° bar)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    rowPresets.forEach { preset ->
-                                        val selected = settings.customAccentArgb == null &&
-                                            previewAccentColor == null &&
-                                            settings.accentPreset == preset
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(CircleShape)
-                                                .background(preset.color)
-                                                .border(
-                                                    width = if (selected) 2.5.dp else 1.dp,
-                                                    color = if (selected) TextPrimary else SurfaceCardBorder,
-                                                    shape = CircleShape
-                                                )
-                                                .clickable {
-                                                    onPreviewAccent(null)
-                                                    onUpdateSettings {
-                                                        it.copy(accentPreset = preset, customAccentArgb = null)
+                                    Text(
+                                        text = strings.clockColorDefaultLabel,
+                                        color = TextSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                    val isDefaultWhite = settings.clockTextColorArgb == null && previewClockColor == null
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isDefaultWhite) accent.copy(alpha = 0.2f) else SurfaceCard,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isDefaultWhite) accent else SurfaceCardBorder
+                                        ),
+                                        modifier = Modifier.clickable {
+                                            onPreviewClockColor(null)
+                                            onUpdateSettings { it.copy(clockTextColorArgb = null) }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = strings.colorWhite,
+                                            color = if (isDefaultWhite) accent else TextSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                SilkPresetCircleGrid(
+                                    selectedColorArgb = if (previewClockColor == null) settings.clockTextColorArgb else null,
+                                    onSelectPreset = { preset ->
+                                        onPreviewClockColor(null)
+                                        onUpdateSettings {
+                                            it.copy(clockTextColorArgb = preset.color.toArgb())
+                                        }
+                                    }
+                                )
+
+                                SilkHueSpectrumBar(
+                                    hueDegrees = localClockHue,
+                                    hintText = strings.colorSpectrumHint,
+                                    isCustomActive = settings.clockTextColorArgb != null || previewClockColor != null,
+                                    onHueChanged = { newHue ->
+                                        localClockHue = newHue
+                                        onPreviewClockColor(AmoledColorSpectrum.colorFromHue(newHue))
+                                    },
+                                    onHueFinished = { finalHue ->
+                                        val finalColor = AmoledColorSpectrum.colorFromHue(finalHue)
+                                        onPreviewClockColor(null)
+                                        onUpdateSettings { it.copy(clockTextColorArgb = finalColor.toArgb()) }
+                                    }
+                                )
+                            }
+
+                            else -> {
+                                // Tab 2: Backdrop Mode (Solid Tone | Photo Frame)
+                                MinimalSegmentedTabs(
+                                    labels = listOf(strings.bgModeSolid, strings.bgModePhoto),
+                                    selectedIndex = if (settings.backgroundMode == BackgroundMode.PHOTO) 1 else 0,
+                                    accent = accent,
+                                    onSelect = { idx ->
+                                        val mode = if (idx == 1) BackgroundMode.PHOTO else BackgroundMode.SOLID
+                                        onPreviewBackground(null)
+                                        onUpdateSettings { it.copy(backgroundMode = mode) }
+                                    }
+                                )
+
+                                if (settings.backgroundMode == BackgroundMode.SOLID) {
+                                    // 8 AMOLED-safe dark background presets (Pure Black first)
+                                    val bgRows = remember { BackgroundPreset.entries.chunked(4) }
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        bgRows.forEach { rowBgs ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                rowBgs.forEach { preset ->
+                                                    val selected = settings.customBackgroundArgb == null &&
+                                                        previewBackgroundColor == null &&
+                                                        settings.backgroundPreset == preset
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clickable {
+                                                                onPreviewBackground(null)
+                                                                onUpdateSettings {
+                                                                    it.copy(
+                                                                        backgroundPreset = preset,
+                                                                        customBackgroundArgb = null
+                                                                    )
+                                                                }
+                                                            },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = preset.color,
+                                                        border = BorderStroke(
+                                                            width = if (selected) 1.8.dp else 1.dp,
+                                                            color = if (selected) accent else SurfaceCardBorder
+                                                        )
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = strings.backgroundLabel(preset),
+                                                                color = if (selected) accent else TextSecondary,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                                maxLines = 1
+                                                            )
+                                                        }
                                                     }
-                                                },
-                                            contentAlignment = Alignment.Center
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    SilkHueSpectrumBar(
+                                        hueDegrees = localBackgroundHue,
+                                        hintText = strings.bgSpectrumHint,
+                                        isCustomActive = settings.customBackgroundArgb != null || previewBackgroundColor != null,
+                                        isDarkSpectrum = true,
+                                        onHueChanged = { newHue ->
+                                            localBackgroundHue = newHue
+                                            onPreviewBackground(AmoledColorSpectrum.darkBackgroundFromHue(newHue))
+                                        },
+                                        onHueFinished = { finalHue ->
+                                            val finalColor = AmoledColorSpectrum.darkBackgroundFromHue(finalHue)
+                                            onPreviewBackground(null)
+                                            onUpdateSettings { it.copy(customBackgroundArgb = finalColor.toArgb()) }
+                                        }
+                                    )
+                                } else {
+                                    // Photo Frame Gallery & Depth Controls
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (onPickPhotos != null && photoItems.size < PhotoThemeStore.MAX_PHOTOS) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = accent.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .height(52.dp)
+                                                    .clickable(onClick = onPickPhotos)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                                                        contentDescription = null,
+                                                        tint = accent,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Text(
+                                                        text = strings.photoAddBtn,
+                                                        color = accent,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        photoItems.forEach { item ->
+                                            val isSelected = item.id == activePhotoId
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 74.dp, height = 52.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .border(
+                                                        width = if (isSelected) 2.dp else 1.dp,
+                                                        color = if (isSelected) accent else SurfaceCardBorder,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable { onSelectPhoto(item.id) }
+                                            ) {
+                                                if (item.thumbnail != null) {
+                                                    Image(
+                                                        bitmap = item.thumbnail,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(3.dp)
+                                                        .size(18.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.Black.copy(alpha = 0.72f))
+                                                        .clickable { onRemovePhoto(item.id) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = strings.closeAction,
+                                                        tint = TextPrimary,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (photoItems.isEmpty()) {
+                                        Text(
+                                            text = strings.photoEmptyHint,
+                                            color = TextSecondary,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End
                                         ) {
-                                            if (selected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = strings.accentLabel(preset),
-                                                    tint = AmoledBlack,
-                                                    modifier = Modifier.size(18.dp)
+                                            TextButton(onClick = onClearPhotos) {
+                                                Text(
+                                                    text = strings.photoClearBtn,
+                                                    color = TextSecondary,
+                                                    fontSize = 11.sp
                                                 )
                                             }
+                                        }
+
+                                        SettingToggleRow(
+                                            title = strings.photoAutoColorTitle,
+                                            subtitle = strings.photoAutoColorSubtitle,
+                                            checked = settings.photoAutoColor,
+                                            accent = accent,
+                                            onCheckedChange = { enabled ->
+                                                onUpdateSettings { it.copy(photoAutoColor = enabled) }
+                                            }
+                                        )
+
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = strings.photoDepthScrimLabel,
+                                                    color = TextPrimary,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                                Text(
+                                                    text = "${brightnessPercent(localPhotoScrim, PHOTO_SCRIM_MIN, PHOTO_SCRIM_MAX)}%",
+                                                    color = accent,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Slider(
+                                                value = localPhotoScrim,
+                                                onValueChange = { value ->
+                                                    val clamped = value.coerceIn(PHOTO_SCRIM_MIN, PHOTO_SCRIM_MAX)
+                                                    localPhotoScrim = clamped
+                                                    onUpdateSettings { it.copy(photoScrimAlpha = clamped) }
+                                                },
+                                                valueRange = PHOTO_SCRIM_MIN..PHOTO_SCRIM_MAX,
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = accent,
+                                                    activeTrackColor = accent,
+                                                    inactiveTrackColor = SurfaceCardBorder
+                                                )
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = strings.photoIntervalLabel,
+                                                color = TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            MinimalSegmentedTabs(
+                                                labels = PHOTO_INTERVAL_OPTIONS.map { mins ->
+                                                    if (mins == 0) {
+                                                        strings.photoIntervalOff
+                                                    } else {
+                                                        strings.photoIntervalMinFormat.format(mins)
+                                                    }
+                                                },
+                                                selectedIndex = PHOTO_INTERVAL_OPTIONS.indexOf(settings.photoIntervalMinutes)
+                                                    .coerceAtLeast(0),
+                                                accent = accent,
+                                                onSelect = { idx ->
+                                                    val mins = PHOTO_INTERVAL_OPTIONS.getOrElse(idx) { 15 }
+                                                    onUpdateSettings { it.copy(photoIntervalMinutes = mins) }
+                                                }
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
-
-                        // 360-degree silk eye-comfort custom spectrum picker (zero disk writes during drag)
-                        SilkHueSpectrumBar(
-                            hueDegrees = localCustomHue,
-                            isCustomActive = settings.customAccentArgb != null || previewAccentColor != null,
-                            onHueChanged = { newHue ->
-                                localCustomHue = newHue
-                                onPreviewAccent(AmoledColorSpectrum.colorFromHue(newHue))
-                            },
-                            onHueFinished = { finalHue ->
-                                val finalColor = AmoledColorSpectrum.colorFromHue(finalHue)
-                                onPreviewAccent(null)
-                                onUpdateSettings { it.copy(customAccentArgb = finalColor.toArgb()) }
-                            }
-                        )
                     }
 
                     // Brightness slider
@@ -427,8 +789,20 @@ fun StandBySettingsOverlay(
                         }
                     )
 
+                    val scheduleStartText = ClockTicker.formatMinuteOfDay(
+                        minuteOfDay = settings.nightScheduleStartMinutes,
+                        use24Hour = settings.use24Hour,
+                        amLabel = strings.amLabel,
+                        pmLabel = strings.pmLabel
+                    )
+                    val scheduleEndText = ClockTicker.formatMinuteOfDay(
+                        minuteOfDay = settings.nightScheduleEndMinutes,
+                        use24Hour = settings.use24Hour,
+                        amLabel = strings.amLabel,
+                        pmLabel = strings.pmLabel
+                    )
                     SettingToggleRow(
-                        title = strings.autoNightScheduleTitle,
+                        title = strings.autoNightScheduleTitle.format(scheduleStartText, scheduleEndText),
                         subtitle = strings.autoNightScheduleSubtitle,
                         checked = settings.autoNightScheduleEnabled,
                         accent = accent,
@@ -436,6 +810,68 @@ fun StandBySettingsOverlay(
                             onUpdateSettings { it.copy(autoNightScheduleEnabled = enabled) }
                         }
                     )
+
+                    AnimatedVisibility(visible = settings.autoNightScheduleEnabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ScheduleTimeStepperCard(
+                                label = strings.nightScheduleStartLabel,
+                                timeText = scheduleStartText,
+                                accent = accent,
+                                onDecrement = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            nightScheduleStartMinutes = ClockTicker.stepMinuteOfDay(
+                                                it.nightScheduleStartMinutes,
+                                                -30
+                                            )
+                                        )
+                                    }
+                                },
+                                onIncrement = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            nightScheduleStartMinutes = ClockTicker.stepMinuteOfDay(
+                                                it.nightScheduleStartMinutes,
+                                                30
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ScheduleTimeStepperCard(
+                                label = strings.nightScheduleEndLabel,
+                                timeText = scheduleEndText,
+                                accent = accent,
+                                onDecrement = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            nightScheduleEndMinutes = ClockTicker.stepMinuteOfDay(
+                                                it.nightScheduleEndMinutes,
+                                                -30
+                                            )
+                                        )
+                                    }
+                                },
+                                onIncrement = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            nightScheduleEndMinutes = ClockTicker.stepMinuteOfDay(
+                                                it.nightScheduleEndMinutes,
+                                                30
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
 
                     SettingToggleRow(
                         title = strings.format24hTitle,
@@ -831,15 +1267,170 @@ private fun SetupActionCard(
 }
 
 @Composable
+private fun MinimalSegmentedTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = AmoledBlack,
+        border = BorderStroke(1.dp, SurfaceCardBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val active = idx == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (active) accent.copy(alpha = 0.22f) else Color.Transparent)
+                        .clickable { onSelect(idx) }
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) accent else TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SilkPresetCircleGrid(
+    selectedColorArgb: Int?,
+    onSelectPreset: (AccentPreset) -> Unit
+) {
+    val strings = LocalStrings.current
+    val presetRows = remember { AccentPreset.entries.chunked(6) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        presetRows.forEach { rowPresets ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                rowPresets.forEach { preset ->
+                    val selected = selectedColorArgb != null && preset.color.toArgb() == selectedColorArgb
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(preset.color)
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) TextPrimary else SurfaceCardBorder,
+                                shape = CircleShape
+                            )
+                            .clickable { onSelectPreset(preset) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = strings.accentLabel(preset),
+                                tint = AmoledBlack,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleTimeStepperCard(
+    label: String,
+    timeText: String,
+    accent: Color,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = SurfaceCard,
+        border = BorderStroke(1.dp, SurfaceCardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = label,
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = timeText,
+                    color = accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onDecrement,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(2.dp))
+                IconButton(
+                    onClick = onIncrement,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SilkHueSpectrumBar(
     hueDegrees: Float,
+    hintText: String,
     isCustomActive: Boolean,
+    isDarkSpectrum: Boolean = false,
     onHueChanged: (Float) -> Unit,
     onHueFinished: (Float) -> Unit
 ) {
-    val strings = LocalStrings.current
-    val spectrumColors = remember {
-        List(13) { idx -> AmoledColorSpectrum.colorFromHue(idx * 30f) }
+    val spectrumColors = remember(isDarkSpectrum) {
+        List(13) { idx ->
+            if (isDarkSpectrum) {
+                AmoledColorSpectrum.darkBackgroundFromHue(idx * 30f)
+            } else {
+                AmoledColorSpectrum.colorFromHue(idx * 30f)
+            }
+        }
     }
     val spectrumBrush = remember(spectrumColors) {
         Brush.horizontalGradient(spectrumColors)
@@ -847,7 +1438,7 @@ private fun SilkHueSpectrumBar(
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = strings.colorSpectrumHint,
+            text = hintText,
             color = TextSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium
@@ -897,7 +1488,11 @@ private fun SilkHueSpectrumBar(
                     style = Stroke(width = 1.dp.toPx())
                 )
                 val thumbX = ((hueDegrees / 360f).coerceIn(0f, 1f) * (size.width - r * 2f)) + r
-                val thumbColor = AmoledColorSpectrum.colorFromHue(hueDegrees)
+                val thumbColor = if (isDarkSpectrum) {
+                    AmoledColorSpectrum.darkBackgroundFromHue(hueDegrees)
+                } else {
+                    AmoledColorSpectrum.colorFromHue(hueDegrees)
+                }
                 drawCircle(
                     color = AmoledBlack,
                     radius = r * (if (isCustomActive) 1.05f else 0.86f),

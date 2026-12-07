@@ -1,5 +1,6 @@
 package com.standby.amoled
 
+import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.AppLanguage
@@ -22,6 +23,9 @@ import com.standby.amoled.ui.standby.ClockFaceGeometry
 import com.standby.amoled.ui.standby.StandByLayoutMetrics
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.AmoledColorSpectrum
+import com.standby.amoled.ui.theme.BackgroundPreset
+import com.standby.amoled.ui.theme.PhotoPaletteExtractor
+import com.standby.amoled.ui.theme.TextPrimary
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
@@ -565,6 +569,15 @@ class StandByLogicTest {
             assertTrue(s.autoNightScheduleTitle.isNotBlank())
             assertTrue(s.qsTileCardTitle.isNotBlank())
             assertTrue(s.calendarEnableMusicLink.isNotBlank())
+            assertTrue(s.colorTabAccent.isNotBlank())
+            assertTrue(s.colorTabClock.isNotBlank())
+            assertTrue(s.colorTabBackground.isNotBlank())
+            assertTrue(s.photoAutoColorTitle.isNotBlank())
+            assertTrue(s.nightScheduleStartLabel.isNotBlank())
+            assertTrue(s.nightScheduleEndLabel.isNotBlank())
+            for (bg in BackgroundPreset.entries) {
+                assertTrue(s.backgroundLabel(bg).isNotBlank())
+            }
         }
 
         // Locale-aware alarm formatting across EN, TR, ES
@@ -623,5 +636,67 @@ class StandByLogicTest {
         // Leap year February 2028 has 29 days
         val leapGrid = CalendarGridBuilder.build(LocalDate.of(2028, 2, 15), DayOfWeek.MONDAY)
         assertEquals(29, leapGrid.weeks.flatten().filterNotNull().size)
+    }
+
+    @Test
+    fun colorStudio2BackgroundPresetsAndCustomNightScheduleWorkAccurately() {
+        assertEquals(8, BackgroundPreset.entries.size)
+        assertEquals(BackgroundPreset.PURE_BLACK, BackgroundPreset.fromId("unknown"))
+        assertEquals(BackgroundPreset.MIDNIGHT_NAVY, BackgroundPreset.fromId("navy"))
+        assertEquals(BackgroundMode.SOLID, BackgroundMode.fromId(null))
+        assertEquals(BackgroundMode.PHOTO, BackgroundMode.fromId("photo"))
+
+        // Default resolved colors keep Pure Black + Silk White
+        val defaults = StandBySettings()
+        assertEquals(Color(0xFF000000), defaults.resolvedBackgroundColor)
+        assertEquals(TextPrimary, defaults.resolvedClockTextColor)
+
+        // Dark background spectrum stays ultra-dim across all 360 degrees (<= 0.14 per channel)
+        for (hue in listOf(0f, 60f, 120f, 180f, 240f, 300f)) {
+            val bg = AmoledColorSpectrum.darkBackgroundFromHue(hue)
+            assertTrue("Red channel too bright: ${bg.red}", bg.red <= 0.14f)
+            assertTrue("Green channel too bright: ${bg.green}", bg.green <= 0.14f)
+            assertTrue("Blue channel too bright: ${bg.blue}", bg.blue <= 0.14f)
+        }
+
+        // Configurable overnight & same-day Night Schedule windows + 30-min stepping
+        assertTrue(ClockTicker.isWithinNightSchedule(23 * 60 + 45, 23 * 60 + 30, 6 * 60 + 30))
+        assertTrue(ClockTicker.isWithinNightSchedule(6 * 60 + 15, 23 * 60 + 30, 6 * 60 + 30))
+        assertFalse(ClockTicker.isWithinNightSchedule(23 * 60 + 15, 23 * 60 + 30, 6 * 60 + 30))
+        assertFalse(ClockTicker.isWithinNightSchedule(6 * 60 + 30, 23 * 60 + 30, 6 * 60 + 30))
+
+        assertTrue(ClockTicker.isWithinNightSchedule(2 * 60, 1 * 60, 5 * 60))
+        assertFalse(ClockTicker.isWithinNightSchedule(6 * 60, 1 * 60, 5 * 60))
+        assertFalse(ClockTicker.isWithinNightSchedule(12 * 60, 12 * 60, 12 * 60))
+
+        assertEquals(0, ClockTicker.stepMinuteOfDay(23 * 60 + 30, 30))
+        assertEquals(23 * 60 + 30, ClockTicker.stepMinuteOfDay(0, -30))
+        assertEquals("22:30", ClockTicker.formatMinuteOfDay(22 * 60 + 30, use24Hour = true))
+        assertEquals("10:30 PM", ClockTicker.formatMinuteOfDay(22 * 60 + 30, use24Hour = false))
+    }
+
+    @Test
+    fun photoPaletteExtractorHarmonizesWarmCoolBrightAndGrayscaleScenes() {
+        // Warm sunset photo -> luminous warm clock color + warm accent hue (red/orange/amber)
+        val warmSunset = IntArray(64) { 0xFFE67E22.toInt() }
+        val warmHarmony = PhotoPaletteExtractor.extractFromPixels(warmSunset)
+        assertTrue(warmHarmony.clockColor.red >= warmHarmony.clockColor.blue)
+        assertTrue(warmHarmony.clockColor.red >= 0.85f)
+        assertTrue(warmHarmony.accentColor.red > warmHarmony.accentColor.blue)
+
+        // Cool ocean/night sky -> luminous cool clock color + cool blue accent
+        val coolOcean = IntArray(64) { 0xFF1F6FEB.toInt() }
+        val coolHarmony = PhotoPaletteExtractor.extractFromPixels(coolOcean)
+        assertTrue(coolHarmony.clockColor.blue >= coolHarmony.clockColor.red)
+        assertTrue(coolHarmony.accentColor.blue > coolHarmony.accentColor.red)
+
+        // Bright snow photo -> extra scrim protection boost; dark scene -> zero extra boost
+        val brightSnow = IntArray(64) { 0xFFF2F5F8.toInt() }
+        val brightHarmony = PhotoPaletteExtractor.extractFromPixels(brightSnow)
+        assertTrue(brightHarmony.recommendedScrimBoost > 0.12f)
+
+        val darkMoody = IntArray(64) { 0xFF12161E.toInt() }
+        val darkHarmony = PhotoPaletteExtractor.extractFromPixels(darkMoody)
+        assertEquals(0f, darkHarmony.recommendedScrimBoost, 0.001f)
     }
 }

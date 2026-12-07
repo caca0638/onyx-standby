@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -80,6 +81,16 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val TabularStyle = TextStyle(fontFeatureSettings = "tnum")
+private val PhotoDepthShadow = Shadow(
+    color = Color.Black.copy(alpha = 0.58f),
+    offset = Offset(0f, 6f),
+    blurRadius = 22f
+)
+private val PhotoSubtleShadow = Shadow(
+    color = Color.Black.copy(alpha = 0.52f),
+    offset = Offset(0f, 2f),
+    blurRadius = 10f
+)
 private val TightDisplayPlatformStyle = PlatformTextStyle(includeFontPadding = false)
 private val TightLineHeightStyle = LineHeightStyle(
     alignment = LineHeightStyle.Alignment.Center,
@@ -302,6 +313,7 @@ private fun ClockDateHeader(
             fontSize = if (minimal) 12.sp else 13.sp,
             fontWeight = if (minimal) FontWeight.Medium else FontWeight.SemiBold,
             letterSpacing = if (minimal) 2.2.sp else 1.6.sp,
+            style = if (palette.hasPhotoBackground) TextStyle(shadow = PhotoSubtleShadow) else TextStyle.Default,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -350,7 +362,7 @@ private fun StandBySculpturalDigitalBlock(
         )
     }
 
-    val hourStyle = remember(hourBrush, scaledSize) {
+    val hourStyle = remember(hourBrush, scaledSize, palette.hasPhotoBackground, isMiniPreview) {
         TextStyle(
             brush = hourBrush,
             fontSize = scaledSize,
@@ -359,11 +371,12 @@ private fun StandBySculpturalDigitalBlock(
             fontWeight = FontWeight.Black,
             letterSpacing = (-0.03).em,
             fontFeatureSettings = "tnum",
+            shadow = if (palette.hasPhotoBackground && !isMiniPreview) PhotoDepthShadow else null,
             platformStyle = TightDisplayPlatformStyle,
             lineHeightStyle = TightLineHeightStyle
         )
     }
-    val minuteStyle = remember(minuteBrush, scaledSize) {
+    val minuteStyle = remember(minuteBrush, scaledSize, palette.hasPhotoBackground, isMiniPreview) {
         TextStyle(
             brush = minuteBrush,
             fontSize = scaledSize,
@@ -372,6 +385,7 @@ private fun StandBySculpturalDigitalBlock(
             fontWeight = FontWeight.Black,
             letterSpacing = (-0.03).em,
             fontFeatureSettings = "tnum",
+            shadow = if (palette.hasPhotoBackground && !isMiniPreview) PhotoDepthShadow else null,
             platformStyle = TightDisplayPlatformStyle,
             lineHeightStyle = TightLineHeightStyle
         )
@@ -891,7 +905,7 @@ private fun GalleryThinClockBlock(
     val secStr = now.second.toString().padStart(2, '0')
     val scaledSize = digitSize * 0.98f
 
-    val thinStyle = remember(scaledSize, palette.primaryText) {
+    val thinStyle = remember(scaledSize, palette.primaryText, palette.hasPhotoBackground, isMiniPreview) {
         TextStyle(
             color = palette.primaryText,
             fontSize = scaledSize,
@@ -900,6 +914,7 @@ private fun GalleryThinClockBlock(
             fontWeight = FontWeight.ExtraLight,
             letterSpacing = (-0.02).em,
             fontFeatureSettings = "tnum",
+            shadow = if (palette.hasPhotoBackground && !isMiniPreview) PhotoDepthShadow else null,
             platformStyle = TightDisplayPlatformStyle,
             lineHeightStyle = TightLineHeightStyle
         )
@@ -1776,6 +1791,7 @@ fun WhisperMinimalStatusStrip(
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.8.sp,
+            style = if (palette.hasPhotoBackground) TextStyle(shadow = PhotoSubtleShadow) else TextStyle.Default,
             maxLines = 1
         )
 

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -83,6 +84,7 @@ import com.standby.amoled.ui.theme.ClockFonts
 import com.standby.amoled.ui.theme.NightRedPrimary
 import com.standby.amoled.ui.theme.NightRedSecondary
 import com.standby.amoled.ui.theme.NightRedSurface
+import com.standby.amoled.ui.theme.PhotoHarmony
 import com.standby.amoled.ui.theme.SurfaceCard
 import com.standby.amoled.ui.theme.SurfaceCardBorder
 import com.standby.amoled.ui.theme.TextPrimary
@@ -98,10 +100,17 @@ data class StandByPalette(
     val cardBg: Color,
     val cardBorder: Color,
     val chargingColor: Color,
-    val isNight: Boolean
+    val isNight: Boolean,
+    val screenBg: Color = AmoledBlack,
+    val hasPhotoBackground: Boolean = false
 )
 
 private val TabularNumStyle = TextStyle(fontFeatureSettings = "tnum")
+private val PhotoCompactShadow = Shadow(
+    color = Color.Black.copy(alpha = 0.55f),
+    offset = Offset(0f, 3f),
+    blurRadius = 14f
+)
 private val PaletteAnimSpec = tween<Color>(durationMillis = 550)
 
 @Composable
@@ -109,17 +118,53 @@ fun rememberStandByPalette(
     settings: StandBySettings,
     isAodDimmed: Boolean = false,
     accentOverride: Color? = null,
+    clockColorOverride: Color? = null,
+    backgroundColorOverride: Color? = null,
+    photoHarmony: PhotoHarmony? = null,
+    isPhotoActive: Boolean = false,
     isNightActive: Boolean = settings.nightMode
 ): StandByPalette {
     val isNight = isNightActive
-    val resolvedAccent = accentOverride ?: settings.resolvedAccentColor
+    val effectivePhotoActive = isPhotoActive && !isAodDimmed
+    val useAdaptivePhotoColor = effectivePhotoActive && settings.photoAutoColor && photoHarmony != null
 
-    val basePrimary = if (isNight) NightRedPrimary else TextPrimary
-    val baseSecondary = if (isNight) NightRedSecondary else TextSecondary
-    val baseAccent = if (isNight) NightRedPrimary else resolvedAccent
-    val baseCardBg = if (isNight) NightRedSurface else SurfaceCard
-    val baseCardBorder = if (isNight) NightRedSecondary.copy(alpha = 0.35f) else SurfaceCardBorder
+    val basePrimary = when {
+        isNight -> NightRedPrimary
+        clockColorOverride != null -> clockColorOverride
+        useAdaptivePhotoColor -> photoHarmony.clockColor
+        else -> settings.resolvedClockTextColor
+    }
+    val baseSecondary = when {
+        isNight -> NightRedSecondary
+        effectivePhotoActive -> Color(0xFFD0D5DF)
+        else -> TextSecondary
+    }
+    val baseAccent = when {
+        isNight -> NightRedPrimary
+        accentOverride != null -> accentOverride
+        useAdaptivePhotoColor -> photoHarmony.accentColor
+        else -> settings.resolvedAccentColor
+    }
+    val baseCardBg = when {
+        isAodDimmed -> AmoledBlack
+        effectivePhotoActive && isNight -> Color(0xB8070202)
+        effectivePhotoActive -> Color(0xA608090C) // Frosted obsidian glass over photo depth
+        isNight -> NightRedSurface
+        else -> SurfaceCard
+    }
+    val baseCardBorder = when {
+        isAodDimmed -> if (isNight) NightRedSecondary.copy(alpha = 0.18f) else Color(0xFF1A1A20)
+        effectivePhotoActive && isNight -> NightRedSecondary.copy(alpha = 0.34f)
+        effectivePhotoActive -> Color.White.copy(alpha = 0.14f)
+        isNight -> NightRedSecondary.copy(alpha = 0.35f)
+        else -> SurfaceCardBorder
+    }
     val baseCharging = if (isNight) NightRedPrimary else ChargingGreen
+    val baseScreenBg = if (isAodDimmed || isNight) {
+        AmoledBlack
+    } else {
+        backgroundColorOverride ?: settings.resolvedBackgroundColor
+    }
 
     val primary by animateColorAsState(
         targetValue = if (isAodDimmed) basePrimary.copy(alpha = 0.78f) else basePrimary,
@@ -137,16 +182,12 @@ fun rememberStandByPalette(
         label = "accent"
     )
     val cardBg by animateColorAsState(
-        targetValue = if (isAodDimmed) AmoledBlack else baseCardBg,
+        targetValue = baseCardBg,
         animationSpec = PaletteAnimSpec,
         label = "cardBg"
     )
     val cardBorder by animateColorAsState(
-        targetValue = if (isAodDimmed) {
-            if (isNight) NightRedSecondary.copy(alpha = 0.18f) else Color(0xFF1A1A20)
-        } else {
-            baseCardBorder
-        },
+        targetValue = baseCardBorder,
         animationSpec = PaletteAnimSpec,
         label = "cardBorder"
     )
@@ -154,6 +195,11 @@ fun rememberStandByPalette(
         targetValue = if (isAodDimmed) baseCharging.copy(alpha = 0.80f) else baseCharging,
         animationSpec = PaletteAnimSpec,
         label = "charging"
+    )
+    val screenBg by animateColorAsState(
+        targetValue = baseScreenBg,
+        animationSpec = PaletteAnimSpec,
+        label = "screenBg"
     )
 
     return StandByPalette(
@@ -163,7 +209,9 @@ fun rememberStandByPalette(
         cardBg = cardBg,
         cardBorder = cardBorder,
         chargingColor = charging,
-        isNight = isNight
+        isNight = isNight,
+        screenBg = screenBg,
+        hasPhotoBackground = effectivePhotoActive
     )
 }
 
@@ -289,6 +337,12 @@ fun DigitalClockBlock(
         now.format(formatter).uppercase(strings.language.locale)
     }
 
+    val smallDigitStyle = if (palette.hasPhotoBackground) {
+        TabularNumStyle.copy(shadow = PhotoCompactShadow)
+    } else {
+        TabularNumStyle
+    }
+
     Column(
         modifier = modifier,
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -301,6 +355,7 @@ fun DigitalClockBlock(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.6.sp,
+                style = if (palette.hasPhotoBackground) TextStyle(shadow = PhotoCompactShadow) else TextStyle.Default,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -318,7 +373,7 @@ fun DigitalClockBlock(
                 lineHeight = digitSize * 0.95f,
                 fontWeight = FontWeight.Black,
                 fontFamily = ClockFonts.DisplayHeavy,
-                style = TabularNumStyle,
+                style = smallDigitStyle,
                 maxLines = 1,
                 softWrap = false
             )
@@ -334,7 +389,7 @@ fun DigitalClockBlock(
                 lineHeight = digitSize * 0.95f,
                 fontWeight = FontWeight.Black,
                 fontFamily = ClockFonts.DisplayHeavy,
-                style = TabularNumStyle,
+                style = smallDigitStyle,
                 maxLines = 1,
                 softWrap = false
             )

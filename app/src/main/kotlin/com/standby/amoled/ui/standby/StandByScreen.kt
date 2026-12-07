@@ -4,12 +4,15 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -57,9 +60,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -70,7 +77,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.standby.amoled.data.ActivePhotoFrame
+import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.ClockStyle
+import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.i18n.AppStringsProvider
 import com.standby.amoled.i18n.LocalStrings
@@ -89,6 +99,7 @@ import com.standby.amoled.system.StandByTileService
 import com.standby.amoled.system.SystemSettingsHelper
 import com.standby.amoled.ui.theme.AmoledBlack
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalDateTime
 import kotlin.math.abs
@@ -99,11 +110,13 @@ import kotlin.math.sin
 fun StandByScreen(
     preferences: StandByPreferences,
     mediaMonitor: MediaPlaybackMonitor,
+    photoStore: PhotoThemeStore? = null,
     isDreamMode: Boolean = false,
     isAodSession: Boolean = false,
     aodSessionToken: Int = 0,
     onExitDream: (() -> Unit)? = null,
     onExitSession: (() -> Unit)? = null,
+    onPickPhotos: (() -> Unit)? = null,
     onSettingsOpenChanged: (Boolean) -> Unit = {},
     onAutoAodEnabledChanged: (Boolean) -> Unit = {},
     onAutoCloseOnPortraitChanged: (Boolean) -> Unit = {},
@@ -119,6 +132,10 @@ fun StandByScreen(
     val settings by preferences.settings.collectAsStateWithLifecycle()
     val strings = remember(settings.language) { AppStringsProvider.forLanguage(settings.language) }
     val mediaState by mediaMonitor.state.collectAsStateWithLifecycle()
+    val photoItems by (photoStore?.items ?: remember { MutableStateFlow(emptyList()) })
+        .collectAsStateWithLifecycle()
+    val activePhotoFrame by (photoStore?.activeFrame ?: remember { MutableStateFlow<ActivePhotoFrame?>(null) })
+        .collectAsStateWithLifecycle()
     val batteryFlow = remember(context) { BatteryMonitor.observe(context) }
     val batteryState by batteryFlow.collectAsStateWithLifecycle(initialValue = BatteryState())
     val alarmFlow = remember(context) { AlarmMonitor.observe(context) }
@@ -138,6 +155,8 @@ fun StandByScreen(
     var isAodAwake by remember { mutableStateOf(false) }
     var previewBrightnessOverride by remember { mutableStateOf<Float?>(null) }
     var previewAccentOverride by remember { mutableStateOf<Color?>(null) }
+    var previewClockColorOverride by remember { mutableStateOf<Color?>(null) }
+    var previewBackgroundOverride by remember { mutableStateOf<Color?>(null) }
     var brightnessHudPercent by remember { mutableStateOf<Int?>(null) }
     var brightnessHudTrigger by remember { mutableIntStateOf(0) }
     var styleToastLabel by remember { mutableStateOf<String?>(null) }
@@ -146,13 +165,33 @@ fun StandByScreen(
     var keyguardLockedForSheet by remember { mutableStateOf(false) }
     var pomodoroState by remember { mutableStateOf(PomodoroState()) }
     var isScheduledNightNow by remember {
-        mutableStateOf(ClockTicker.isWithinNightSchedule(LocalDateTime.now().hour))
+        val nowInit = LocalDateTime.now()
+        mutableStateOf(
+            ClockTicker.isWithinNightSchedule(
+                currentMinuteOfDay = nowInit.hour * 60 + nowInit.minute,
+                startMinuteOfDay = settings.nightScheduleStartMinutes,
+                endMinuteOfDay = settings.nightScheduleEndMinutes
+            )
+        )
     }
     var nightModeOverride by remember { mutableStateOf<Boolean?>(null) }
     var quickTileAdded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isScheduledNightNow, settings.autoNightScheduleEnabled, settings.nightMode) {
+    LaunchedEffect(
+        isScheduledNightNow,
+        settings.autoNightScheduleEnabled,
+        settings.nightMode
+    ) {
         nightModeOverride = null
+    }
+
+    LaunchedEffect(settings.nightScheduleStartMinutes, settings.nightScheduleEndMinutes) {
+        val nowTime = LocalDateTime.now()
+        isScheduledNightNow = ClockTicker.isWithinNightSchedule(
+            currentMinuteOfDay = nowTime.hour * 60 + nowTime.minute,
+            startMinuteOfDay = settings.nightScheduleStartMinutes,
+            endMinuteOfDay = settings.nightScheduleEndMinutes
+        )
     }
 
     val effectiveNightMode = ClockTicker.resolveEffectiveNightMode(
@@ -186,6 +225,8 @@ fun StandByScreen(
             selectedBadgePkg = null
             previewBrightnessOverride = null
             previewAccentOverride = null
+            previewClockColorOverride = null
+            previewBackgroundOverride = null
             brightnessHudPercent = null
             styleToastLabel = null
         }
@@ -195,6 +236,8 @@ fun StandByScreen(
         if (!showSettings) {
             previewBrightnessOverride = null
             previewAccentOverride = null
+            previewClockColorOverride = null
+            previewBackgroundOverride = null
         }
         onSettingsOpenChanged(hasActiveOverlay)
     }
@@ -214,6 +257,7 @@ fun StandByScreen(
     }
 
     val isAodDimmed = isAodSession && !isAodAwake && !hasActiveOverlay
+    val isPhotoBackgroundActive = settings.backgroundMode == BackgroundMode.PHOTO && activePhotoFrame != null
     val showSecondsEffectively = ClockTicker.shouldTickEverySecond(
         showSeconds = settings.showSeconds,
         isAodDimmed = isAodDimmed
@@ -222,7 +266,17 @@ fun StandByScreen(
         settings = settings,
         isAodDimmed = isAodDimmed,
         accentOverride = previewAccentOverride,
+        clockColorOverride = previewClockColorOverride,
+        backgroundColorOverride = previewBackgroundOverride,
+        photoHarmony = activePhotoFrame?.harmony,
+        isPhotoActive = isPhotoBackgroundActive,
         isNightActive = effectiveNightMode
+    )
+
+    val photoLayerAlphaState = animateFloatAsState(
+        targetValue = if (isPhotoBackgroundActive && !isAodDimmed) 1f else 0f,
+        animationSpec = tween(durationMillis = 550),
+        label = "photoLayerAlpha"
     )
 
     val aodContentAlphaState = animateFloatAsState(
@@ -265,7 +319,11 @@ fun StandByScreen(
                     NotificationBadgeStore.setUiVisible(true)
                     val nowTime = LocalDateTime.now()
                     clockState.value = nowTime
-                    val scheduled = ClockTicker.isWithinNightSchedule(nowTime.hour)
+                    val scheduled = ClockTicker.isWithinNightSchedule(
+                        currentMinuteOfDay = nowTime.hour * 60 + nowTime.minute,
+                        startMinuteOfDay = settings.nightScheduleStartMinutes,
+                        endMinuteOfDay = settings.nightScheduleEndMinutes
+                    )
                     if (scheduled != isScheduledNightNow) {
                         isScheduledNightNow = scheduled
                     }
@@ -289,12 +347,21 @@ fun StandByScreen(
     }
 
     // Smart clock loop: pauses completely when backgrounded; ticks per-minute unless seconds visibly shown
-    LaunchedEffect(showSecondsEffectively, isLifecycleResumed) {
+    LaunchedEffect(
+        showSecondsEffectively,
+        isLifecycleResumed,
+        settings.nightScheduleStartMinutes,
+        settings.nightScheduleEndMinutes
+    ) {
         if (!isLifecycleResumed) return@LaunchedEffect
         while (true) {
             val nowTime = LocalDateTime.now()
             clockState.value = nowTime
-            val scheduled = ClockTicker.isWithinNightSchedule(nowTime.hour)
+            val scheduled = ClockTicker.isWithinNightSchedule(
+                currentMinuteOfDay = nowTime.hour * 60 + nowTime.minute,
+                startMinuteOfDay = settings.nightScheduleStartMinutes,
+                endMinuteOfDay = settings.nightScheduleEndMinutes
+            )
             if (scheduled != isScheduledNightNow) {
                 isScheduledNightNow = scheduled
             }
@@ -304,6 +371,27 @@ fun StandByScreen(
             )
             delay(delayMs)
         }
+    }
+
+    // Idle-safe photo slideshow loop (0 idle GPU frames; wakes only on configured interval when visible)
+    LaunchedEffect(
+        isLifecycleResumed,
+        isPhotoBackgroundActive,
+        isAodDimmed,
+        settings.photoIntervalMinutes,
+        photoItems.size,
+        activePhotoFrame?.id
+    ) {
+        if (!isLifecycleResumed ||
+            !isPhotoBackgroundActive ||
+            isAodDimmed ||
+            settings.photoIntervalMinutes <= 0 ||
+            photoItems.size <= 1
+        ) {
+            return@LaunchedEffect
+        }
+        delay(settings.photoIntervalMinutes * 60_000L)
+        photoStore?.advanceNext()
     }
 
     // Subtle OLED burn-in protection pixel shift every 60 seconds (paused when backgrounded)
@@ -400,7 +488,7 @@ fun StandByScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmoledBlack)
+            .background(palette.screenBg)
             .pointerInput(doubleTapExitEnabled) {
                 detectTapGestures(
                     onTap = {
@@ -484,6 +572,86 @@ fun StandByScreen(
                 )
             }
     ) {
+        // 4-Layer Apple StandBy Optical Depth Photo Backdrop (collapses to pure #000000 in dimmed AOD)
+        if (isPhotoBackgroundActive && photoLayerAlphaState.value > 0.005f) {
+            val nightPhotoFilter = remember(effectiveNightMode) {
+                if (effectiveNightMode) {
+                    ColorFilter.colorMatrix(
+                        ColorMatrix(
+                            floatArrayOf(
+                                0.42f, 0.32f, 0.14f, 0f, 4f,
+                                0.04f, 0.04f, 0.02f, 0f, 0f,
+                                0.04f, 0.02f, 0.02f, 0f, 0f,
+                                0f, 0f, 0f, 0.90f, 0f
+                            )
+                        )
+                    )
+                } else {
+                    null
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = photoLayerAlphaState.value }
+            ) {
+                Crossfade(
+                    targetState = activePhotoFrame,
+                    animationSpec = tween(durationMillis = 600),
+                    label = "photoCrossfade"
+                ) { frame ->
+                    if (frame != null) {
+                        val baseScrim = settings.photoScrimAlpha + frame.harmony.recommendedScrimBoost
+                        val effectiveScrim = if (effectiveNightMode) {
+                            maxOf(baseScrim, 0.78f).coerceAtMost(0.92f)
+                        } else {
+                            baseScrim.coerceIn(0.35f, 0.88f)
+                        }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Image(
+                                bitmap = frame.bitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                colorFilter = nightPhotoFilter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val parallaxOffset = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                            .coerceIn(0f, (pageCount - 1).toFloat())
+                                        scaleX = 1.08f
+                                        scaleY = 1.08f
+                                        translationX = (-shiftXState.value.toPx() * 0.35f) - (parallaxOffset * 22.dp.toPx())
+                                        translationY = -shiftYState.value.toPx() * 0.35f
+                                    }
+                            )
+
+                            // Multi-zone atmospheric depth vignette: lets center breath while floating typography cleanly
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val radialBrush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = effectiveScrim * 0.54f),
+                                        Color.Black.copy(alpha = (effectiveScrim + 0.22f).coerceAtMost(0.94f))
+                                    ),
+                                    center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.5f),
+                                    radius = size.maxDimension * 0.65f
+                                )
+                                val verticalBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = (effectiveScrim * 0.76f).coerceAtMost(0.90f)),
+                                        Color.Black.copy(alpha = effectiveScrim * 0.20f),
+                                        Color.Black.copy(alpha = (effectiveScrim * 0.82f).coerceAtMost(0.92f))
+                                    )
+                                )
+                                drawRect(brush = radialBrush)
+                                drawRect(brush = verticalBrush)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -779,6 +947,10 @@ fun StandByScreen(
             StandBySettingsOverlay(
                 settings = settings,
                 previewAccentColor = previewAccentOverride,
+                previewClockColor = previewClockColorOverride,
+                previewBackgroundColor = previewBackgroundOverride,
+                photoItems = photoItems,
+                activePhotoId = activePhotoFrame?.id,
                 hasNotificationAccess = mediaState.hasPermission,
                 hasOverlayAccess = hasOverlayAccess,
                 isBatteryUnrestricted = isBatteryUnrestricted,
@@ -821,15 +993,30 @@ fun StandByScreen(
                         if (added) quickTileAdded = true
                     }
                 },
+                onPickPhotos = onPickPhotos,
+                onSelectPhoto = { id -> photoStore?.selectPhoto(id) },
+                onRemovePhoto = { id -> photoStore?.removePhoto(id) },
+                onClearPhotos = {
+                    photoStore?.clearAll()
+                    preferences.update { it.copy(backgroundMode = BackgroundMode.SOLID) }
+                },
                 onPreviewBrightness = { level ->
                     previewBrightnessOverride = level
                 },
                 onPreviewAccent = { color ->
                     previewAccentOverride = color
                 },
+                onPreviewClockColor = { color ->
+                    previewClockColorOverride = color
+                },
+                onPreviewBackground = { color ->
+                    previewBackgroundOverride = color
+                },
                 onDismiss = {
                     previewBrightnessOverride = null
                     previewAccentOverride = null
+                    previewClockColorOverride = null
+                    previewBackgroundOverride = null
                     showSettings = false
                     showHud = false
                 }

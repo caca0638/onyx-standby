@@ -17,12 +17,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.standby.amoled.data.BackgroundMode
+import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.media.MediaPlaybackMonitor
 import com.standby.amoled.system.OrientationClassifier
@@ -36,7 +40,20 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var preferences: StandByPreferences
     private lateinit var mediaMonitor: MediaPlaybackMonitor
+    private lateinit var photoStore: PhotoThemeStore
     private lateinit var sensorManager: SensorManager
+
+    private val photoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(PhotoThemeStore.MAX_PHOTOS)
+    ) { uris ->
+        if (uris.isNotEmpty() && ::photoStore.isInitialized) {
+            photoStore.importUris(uris) { importedCount ->
+                if (importedCount > 0) {
+                    preferences.update { it.copy(backgroundMode = BackgroundMode.PHOTO) }
+                }
+            }
+        }
+    }
 
     private var isAodSession by mutableStateOf(false)
     private var aodSessionToken by mutableIntStateOf(0)
@@ -67,7 +84,7 @@ class MainActivity : ComponentActivity() {
                 // User pressed power button while in AOD StandBy -> exit cleanly and keep screen off
                 StandByRuntimeState.markDismissed()
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                finish()
+                finishAndRemoveTask()
             }
         }
     }
@@ -172,6 +189,7 @@ class MainActivity : ComponentActivity() {
 
         preferences = StandByPreferences(this)
         mediaMonitor = MediaPlaybackMonitor(this)
+        photoStore = PhotoThemeStore(this).apply { loadExisting() }
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
         applyLaunchIntent(intent)
@@ -183,10 +201,18 @@ class MainActivity : ComponentActivity() {
                 StandByScreen(
                     preferences = preferences,
                     mediaMonitor = mediaMonitor,
+                    photoStore = photoStore,
                     isDreamMode = false,
                     isAodSession = isAodSession,
                     aodSessionToken = aodSessionToken,
                     onExitSession = { dismissAodSession() },
+                    onPickPhotos = {
+                        runCatching {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    },
                     onSettingsOpenChanged = { open ->
                         isSettingsOpen = open
                         if (open) autoCloseConditionSinceMs = 0L
@@ -243,6 +269,9 @@ class MainActivity : ComponentActivity() {
         if (::mediaMonitor.isInitialized) {
             mediaMonitor.release()
         }
+        if (::photoStore.isInitialized) {
+            photoStore.release()
+        }
         super.onDestroy()
     }
 
@@ -272,7 +301,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(proximityDismissRunnable)
         StandByRuntimeState.markDismissed()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        finish()
+        finishAndRemoveTask()
     }
 
     private fun registerScreenOffReceiver() {
@@ -390,6 +419,7 @@ class MainActivity : ComponentActivity() {
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
             }

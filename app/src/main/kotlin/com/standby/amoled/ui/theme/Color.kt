@@ -1,5 +1,6 @@
 package com.standby.amoled.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
 
@@ -44,18 +45,51 @@ enum class AccentPreset(
 }
 
 /**
+ * 8 AMOLED-safe deep dark background tones (Pure Black default + calibrated subtle hues).
+ * Always collapse to #000000 in AOD Dimmed Mode and Night Mode.
+ */
+@Immutable
+enum class BackgroundPreset(
+    val id: String,
+    val color: Color
+) {
+    PURE_BLACK("black", Color(0xFF000000)),
+    MIDNIGHT_NAVY("navy", Color(0xFF070B14)),
+    DEEP_FOREST("forest", Color(0xFF060F0B)),
+    ESPRESSO("espresso", Color(0xFF110B07)),
+    OBSIDIAN_PLUM("plum", Color(0xFF0E0814)),
+    WARM_CHARCOAL("charcoal", Color(0xFF101012)),
+    DEEP_SLATE("slate", Color(0xFF0B1014)),
+    VELVET_WINE("wine", Color(0xFF14070A));
+
+    companion object {
+        fun fromId(id: String?): BackgroundPreset =
+            entries.firstOrNull { it.id == id } ?: PURE_BLACK
+    }
+}
+
+/**
  * Pure JVM-safe HSV -> Eye-comfort AMOLED silk Color conversion.
  * Keeps saturation (0.60) and value (0.93) gentle so custom hues never glare in dark bedrooms.
  */
 object AmoledColorSpectrum {
     private const val SILK_SATURATION = 0.60f
     private const val SILK_VALUE = 0.93f
+    private const val DARK_BG_SATURATION = 0.55f
+    private const val DARK_BG_VALUE = 0.11f
 
-    fun colorFromHue(hueDegrees: Float): Color {
+    fun colorFromHue(hueDegrees: Float): Color =
+        hsvToColor(hueDegrees, SILK_SATURATION, SILK_VALUE)
+
+    /** AMOLED-safe dark background spectrum capped at V = 0.11 so bedrooms remain restful. */
+    fun darkBackgroundFromHue(hueDegrees: Float): Color =
+        hsvToColor(hueDegrees, DARK_BG_SATURATION, DARK_BG_VALUE)
+
+    private fun hsvToColor(hueDegrees: Float, saturation: Float, value: Float): Color {
         val h = ((hueDegrees % 360f) + 360f) % 360f
-        val c = SILK_VALUE * SILK_SATURATION
+        val c = value * saturation
         val x = c * (1f - abs((h / 60f) % 2f - 1f))
-        val m = SILK_VALUE - c
+        val m = value - c
         val (r1, g1, b1) = when {
             h < 60f -> Triple(c, x, 0f)
             h < 120f -> Triple(x, c, 0f)

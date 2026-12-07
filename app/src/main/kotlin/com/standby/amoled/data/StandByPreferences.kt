@@ -5,7 +5,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.edit
 import com.standby.amoled.i18n.AppLanguage
+import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.ui.theme.AccentPreset
+import com.standby.amoled.ui.theme.BackgroundPreset
+import com.standby.amoled.ui.theme.TextPrimary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,14 +37,34 @@ enum class ClockStyle(val id: String, val labelTr: String) {
 }
 
 @Immutable
+enum class BackgroundMode(val id: String) {
+    SOLID("solid"),
+    PHOTO("photo");
+
+    companion object {
+        fun fromId(id: String?): BackgroundMode =
+            entries.firstOrNull { it.id == id } ?: SOLID
+    }
+}
+
+@Immutable
 data class StandBySettings(
     val language: AppLanguage = AppLanguage.EN,
     val onboardingCompleted: Boolean = false,
     val accentPreset: AccentPreset = AccentPreset.AMBER,
     val customAccentArgb: Int? = null,
+    val clockTextColorArgb: Int? = null,
+    val backgroundMode: BackgroundMode = BackgroundMode.SOLID,
+    val backgroundPreset: BackgroundPreset = BackgroundPreset.PURE_BLACK,
+    val customBackgroundArgb: Int? = null,
+    val photoAutoColor: Boolean = true,
+    val photoScrimAlpha: Float = 0.58f, // 0.35f..0.85f optical vignette intensity
+    val photoIntervalMinutes: Int = 15, // 0 (fixed), 5, 15, 30
     val clockStyle: ClockStyle = ClockStyle.BOLD_DIGITAL,
     val nightMode: Boolean = false,
     val autoNightScheduleEnabled: Boolean = false,
+    val nightScheduleStartMinutes: Int = ClockTicker.DEFAULT_NIGHT_START_MINUTES,
+    val nightScheduleEndMinutes: Int = ClockTicker.DEFAULT_NIGHT_END_MINUTES,
     val use24Hour: Boolean = true,
     val showSeconds: Boolean = false,
     val burnInProtection: Boolean = true,
@@ -59,6 +82,12 @@ data class StandBySettings(
 ) {
     val resolvedAccentColor: Color
         get() = customAccentArgb?.let { Color(it) } ?: accentPreset.color
+
+    val resolvedClockTextColor: Color
+        get() = clockTextColorArgb?.let { Color(it) } ?: TextPrimary
+
+    val resolvedBackgroundColor: Color
+        get() = customBackgroundArgb?.let { Color(it) } ?: backgroundPreset.color
 }
 
 class StandByPreferences(context: Context) {
@@ -69,14 +98,29 @@ class StandByPreferences(context: Context) {
 
     private fun load(): StandBySettings {
         val rawCustomArgb = prefs.getInt(KEY_CUSTOM_ACCENT_ARGB, 0)
+        val rawClockColorArgb = prefs.getInt(KEY_CLOCK_TEXT_COLOR_ARGB, 0)
+        val rawCustomBgArgb = prefs.getInt(KEY_CUSTOM_BG_ARGB, 0)
+        val rawInterval = prefs.getInt(KEY_PHOTO_INTERVAL_MINUTES, 15)
+        val sanitizedInterval = if (rawInterval in ALLOWED_PHOTO_INTERVALS) rawInterval else 15
         return StandBySettings(
             language = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.EN.code)),
             onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
             accentPreset = AccentPreset.fromId(prefs.getString(KEY_ACCENT, AccentPreset.AMBER.id)),
             customAccentArgb = if (rawCustomArgb != 0) rawCustomArgb else null,
+            clockTextColorArgb = if (rawClockColorArgb != 0) rawClockColorArgb else null,
+            backgroundMode = BackgroundMode.fromId(prefs.getString(KEY_BG_MODE, BackgroundMode.SOLID.id)),
+            backgroundPreset = BackgroundPreset.fromId(prefs.getString(KEY_BG_PRESET, BackgroundPreset.PURE_BLACK.id)),
+            customBackgroundArgb = if (rawCustomBgArgb != 0) rawCustomBgArgb else null,
+            photoAutoColor = prefs.getBoolean(KEY_PHOTO_AUTO_COLOR, true),
+            photoScrimAlpha = prefs.getFloat(KEY_PHOTO_SCRIM_ALPHA, 0.58f).coerceIn(0.35f, 0.85f),
+            photoIntervalMinutes = sanitizedInterval,
             clockStyle = ClockStyle.fromId(prefs.getString(KEY_CLOCK_STYLE, ClockStyle.BOLD_DIGITAL.id)),
             nightMode = prefs.getBoolean(KEY_NIGHT_MODE, false),
             autoNightScheduleEnabled = prefs.getBoolean(KEY_AUTO_NIGHT_SCHEDULE, false),
+            nightScheduleStartMinutes = prefs.getInt(KEY_NIGHT_START_MINUTES, ClockTicker.DEFAULT_NIGHT_START_MINUTES)
+                .coerceIn(0, ClockTicker.MINUTES_PER_DAY - 1),
+            nightScheduleEndMinutes = prefs.getInt(KEY_NIGHT_END_MINUTES, ClockTicker.DEFAULT_NIGHT_END_MINUTES)
+                .coerceIn(0, ClockTicker.MINUTES_PER_DAY - 1),
             use24Hour = prefs.getBoolean(KEY_USE_24H, true),
             showSeconds = prefs.getBoolean(KEY_SHOW_SECONDS, false),
             burnInProtection = prefs.getBoolean(KEY_BURN_IN, true),
@@ -104,9 +148,18 @@ class StandByPreferences(context: Context) {
             putBoolean(KEY_ONBOARDING_COMPLETED, updated.onboardingCompleted)
             putString(KEY_ACCENT, updated.accentPreset.id)
             putInt(KEY_CUSTOM_ACCENT_ARGB, updated.customAccentArgb ?: 0)
+            putInt(KEY_CLOCK_TEXT_COLOR_ARGB, updated.clockTextColorArgb ?: 0)
+            putString(KEY_BG_MODE, updated.backgroundMode.id)
+            putString(KEY_BG_PRESET, updated.backgroundPreset.id)
+            putInt(KEY_CUSTOM_BG_ARGB, updated.customBackgroundArgb ?: 0)
+            putBoolean(KEY_PHOTO_AUTO_COLOR, updated.photoAutoColor)
+            putFloat(KEY_PHOTO_SCRIM_ALPHA, updated.photoScrimAlpha)
+            putInt(KEY_PHOTO_INTERVAL_MINUTES, updated.photoIntervalMinutes)
             putString(KEY_CLOCK_STYLE, updated.clockStyle.id)
             putBoolean(KEY_NIGHT_MODE, updated.nightMode)
             putBoolean(KEY_AUTO_NIGHT_SCHEDULE, updated.autoNightScheduleEnabled)
+            putInt(KEY_NIGHT_START_MINUTES, updated.nightScheduleStartMinutes)
+            putInt(KEY_NIGHT_END_MINUTES, updated.nightScheduleEndMinutes)
             putBoolean(KEY_USE_24H, updated.use24Hour)
             putBoolean(KEY_SHOW_SECONDS, updated.showSeconds)
             putBoolean(KEY_BURN_IN, updated.burnInProtection)
@@ -134,9 +187,18 @@ class StandByPreferences(context: Context) {
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_ACCENT = "accent"
         private const val KEY_CUSTOM_ACCENT_ARGB = "custom_accent_argb"
+        private const val KEY_CLOCK_TEXT_COLOR_ARGB = "clock_text_color_argb"
+        private const val KEY_BG_MODE = "background_mode"
+        private const val KEY_BG_PRESET = "background_preset"
+        private const val KEY_CUSTOM_BG_ARGB = "custom_background_argb"
+        private const val KEY_PHOTO_AUTO_COLOR = "photo_auto_color"
+        private const val KEY_PHOTO_SCRIM_ALPHA = "photo_scrim_alpha"
+        private const val KEY_PHOTO_INTERVAL_MINUTES = "photo_interval_minutes"
         private const val KEY_CLOCK_STYLE = "clock_style"
         private const val KEY_NIGHT_MODE = "night_mode"
         private const val KEY_AUTO_NIGHT_SCHEDULE = "auto_night_schedule"
+        private const val KEY_NIGHT_START_MINUTES = "night_schedule_start_minutes"
+        private const val KEY_NIGHT_END_MINUTES = "night_schedule_end_minutes"
         private const val KEY_USE_24H = "use_24h"
         private const val KEY_SHOW_SECONDS = "show_seconds"
         private const val KEY_BURN_IN = "burn_in"
@@ -151,5 +213,6 @@ class StandByPreferences(context: Context) {
         private const val KEY_SHOW_NOTIFICATION_BADGES = "show_notification_badges"
         private const val KEY_SHOW_POMODORO_PAGE = "show_pomodoro_page"
         private const val KEY_GESTURES_ENABLED = "gestures_enabled"
+        private val ALLOWED_PHOTO_INTERVALS = setOf(0, 5, 15, 30)
     }
 }

@@ -42,7 +42,8 @@
   - **Hollow Outline** — pure `#000000` interior single-contour vector outline (zero overlapping strokes, ~75% fewer lit pixels).
   - **Orbital** — concentric hour & minute orbital progress rings with planet nodes and constellation ticks.
   - **Retro VFD** — mathematically exact 45° mitred hexagonal 7-segment display with 6.3° italic slant.
-- **Eye-Comfort AMOLED Color Studio & Night Mode 2.0:** 12 curated low-glare silk AMOLED tones + an interactive **360° custom hue spectrum bar**, plus a deeper matte ember **Night Mode (`#C43A34`, 9% ceiling)** with an optional zero-sensor **Auto Night Schedule (`22:00 – 07:00`)** that can still be overridden anytime from the top HUD.
+- **Photo Frame Optical Depth & Adaptive Harmony *(Zero Storage Permission)*:** Pick up to 10 photos via Android's built-in Photo Picker with a multi-zone atmospheric vignette, subtle horizontal swipe parallax, frosted obsidian glass cards, **adaptive harmonic clock & accent color matching**, and automatic `#000000` collapse in dimmed AOD.
+- **Eye-Comfort AMOLED Color Studio 2.0 & Night Mode 2.0:** 3-tab minimal selector (**Accent · Clock · Backdrop**) with 12 silk tones, 8 deep dark AMOLED backdrop presets (`#000000` default) + custom 360° dark spectrum, custom clock numeral colors, matte ember **Night Mode (`#C43A34`, 9% ceiling)**, and configurable **Auto Night Schedule** start/end hours with zero sensors.
 - **4 Smooth Pages (Giant Clock First):**
   1. **Clock + Smart Right Panel:** Clock/date, battery & charging ring, next alarm badge, clickable notification icons, and a pure-black **Minimal Monthly Calendar** that automatically switches to a live **Music Card** (Spotify, YouTube Music, Apple Music, Samsung Music, etc.) the moment playback starts.
   2. **Giant Clock *(Default)*:** Frameless whisper-minimal top status strip with ~70–78% vertical clock presence.
@@ -65,6 +66,7 @@
 - **Offscreen Clock Isolation:** Offscreen pager pages skip clock recompositions while idle (~75% fewer redraws) and refresh seamlessly on swipe start.
 - **True `#000000` AMOLED & Burn-In Protection:** Pure black background everywhere; cards collapse to `#000000` in AOD dimmed mode. Subtle `<= 8 dp` pixel shift every 60s via `graphicsLayer` (zero layout passes).
 - **Smart Refresh Rate Cap:** Prefers the lowest smooth refresh mode (`>= 58 Hz`, i.e., `60 Hz` on `120 Hz` / LTPO displays) for smooth swipes with minimal display power.
+- **Silent Recents-Free System Utility:** Excluded from Android Recents (`excludeFromRecents`) so closing StandBy never leaves an extra background card to swipe away while Auto-AOD continues running quietly in the background.
 - **Zero Continuous Background Sensors:** `0` sensors registered while idle; only opens a brief timeout-bounded window after `ACTION_SCREEN_OFF` with ~0.35–1.35s early exit. All `WakeLock`s carry finite timeouts.
 - **Ultra-Lightweight APK:** R8 minification + resource shrinking produces a **~1.31 MB** release APK with zero heavy third-party libraries.
 
