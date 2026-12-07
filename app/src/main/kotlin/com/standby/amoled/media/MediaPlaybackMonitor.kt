@@ -226,7 +226,7 @@ class MediaPlaybackMonitor(context: Context) {
             ?.takeIf { it.isNotBlank() }
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
                 ?.takeIf { it.isNotBlank() }
-            ?: "Bilinmeyen Parça"
+            ?: ""
 
         val artist = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?.takeIf { it.isNotBlank() }

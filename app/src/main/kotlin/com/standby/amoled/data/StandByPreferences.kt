@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.edit
+import com.standby.amoled.i18n.AppLanguage
 import com.standby.amoled.ui.theme.AccentPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,8 @@ enum class ClockStyle(val id: String, val labelTr: String) {
 
 @Immutable
 data class StandBySettings(
+    val language: AppLanguage = AppLanguage.EN,
+    val onboardingCompleted: Boolean = false,
     val accentPreset: AccentPreset = AccentPreset.AMBER,
     val customAccentArgb: Int? = null,
     val clockStyle: ClockStyle = ClockStyle.BOLD_DIGITAL,
@@ -66,6 +69,8 @@ class StandByPreferences(context: Context) {
     private fun load(): StandBySettings {
         val rawCustomArgb = prefs.getInt(KEY_CUSTOM_ACCENT_ARGB, 0)
         return StandBySettings(
+            language = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.EN.code)),
+            onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
             accentPreset = AccentPreset.fromId(prefs.getString(KEY_ACCENT, AccentPreset.AMBER.id)),
             customAccentArgb = if (rawCustomArgb != 0) rawCustomArgb else null,
             clockStyle = ClockStyle.fromId(prefs.getString(KEY_CLOCK_STYLE, ClockStyle.BOLD_DIGITAL.id)),
@@ -93,6 +98,8 @@ class StandByPreferences(context: Context) {
         if (updated == current) return
         _settings.value = updated
         prefs.edit {
+            putString(KEY_LANGUAGE, updated.language.code)
+            putBoolean(KEY_ONBOARDING_COMPLETED, updated.onboardingCompleted)
             putString(KEY_ACCENT, updated.accentPreset.id)
             putInt(KEY_CUSTOM_ACCENT_ARGB, updated.customAccentArgb ?: 0)
             putString(KEY_CLOCK_STYLE, updated.clockStyle.id)
@@ -120,6 +127,8 @@ class StandByPreferences(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "amoled_standby_prefs"
+        private const val KEY_LANGUAGE = "language"
+        private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_ACCENT = "accent"
         private const val KEY_CUSTOM_ACCENT_ARGB = "custom_accent_argb"
         private const val KEY_CLOCK_STYLE = "clock_style"

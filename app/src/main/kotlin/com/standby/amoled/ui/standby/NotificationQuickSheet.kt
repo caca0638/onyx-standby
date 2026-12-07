@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.standby.amoled.i18n.LocalStrings
+import com.standby.amoled.i18n.StandByStrings
 import com.standby.amoled.media.NotificationBadgeItem
 import com.standby.amoled.media.NotificationEntryDetail
 import com.standby.amoled.ui.theme.SurfaceCard
@@ -63,6 +65,7 @@ fun NotificationQuickSheet(
     onRequestUnlock: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val iconFilter = remember(palette.accent) { ColorFilter.tint(palette.accent.copy(alpha = 0.88f)) }
     val surfaceBg = if (palette.isNight) palette.cardBg else SurfaceDark
     val borderCol = if (palette.isNight) palette.cardBorder else SurfaceCardBorder
@@ -135,7 +138,7 @@ fun NotificationQuickSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${item.count} bildirim",
+                                text = strings.notificationCountText(item.count),
                                 color = palette.secondaryText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Normal
@@ -153,7 +156,7 @@ fun NotificationQuickSheet(
                             )
                             Spacer(modifier = Modifier.size(5.dp))
                             Text(
-                                text = "Aç",
+                                text = strings.openAction,
                                 color = palette.accent.copy(alpha = 0.92f),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -162,7 +165,7 @@ fun NotificationQuickSheet(
                         IconButton(onClick = onDismiss) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Kapat",
+                                contentDescription = strings.closeAction,
                                 tint = palette.secondaryText,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -188,13 +191,13 @@ fun NotificationQuickSheet(
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
-                            text = "Cihaz kilitliyken bildirim içeriği gizlenir",
+                            text = strings.lockedPrivacyMessage,
                             color = palette.secondaryText,
                             fontSize = 13.sp
                         )
                         TextButton(onClick = onRequestUnlock) {
                             Text(
-                                text = "Kilidi Aç ve Gör",
+                                text = strings.unlockToView,
                                 color = palette.accent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -239,7 +242,7 @@ fun NotificationQuickSheet(
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
                                             Text(
-                                                text = formatRelativeTimeTr(entry.postTimeMs, nowMs),
+                                                text = formatRelativeTime(entry.postTimeMs, nowMs, strings),
                                                 color = palette.secondaryText.copy(alpha = 0.75f),
                                                 fontSize = 11.sp,
                                                 maxLines = 1
@@ -263,7 +266,7 @@ fun NotificationQuickSheet(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Temizle",
+                                            contentDescription = strings.clearAction,
                                             tint = palette.secondaryText.copy(alpha = 0.72f),
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -280,7 +283,7 @@ fun NotificationQuickSheet(
                     ) {
                         TextButton(onClick = onClearAllForApp) {
                             Text(
-                                text = "Tümünü Temizle",
+                                text = strings.clearAllAction,
                                 color = palette.secondaryText,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
@@ -293,12 +296,12 @@ fun NotificationQuickSheet(
     }
 }
 
-internal fun formatRelativeTimeTr(postTimeMs: Long, nowMs: Long): String {
+internal fun formatRelativeTime(postTimeMs: Long, nowMs: Long, strings: StandByStrings): String {
     val diffSec = ((nowMs - postTimeMs) / 1000L).coerceAtLeast(0L)
     return when {
-        diffSec < 60L -> "şimdi"
-        diffSec < 3600L -> "${diffSec / 60L} dk"
-        diffSec < 86_400L -> "${diffSec / 3600L} sa"
-        else -> "${diffSec / 86_400L} g"
+        diffSec < 60L -> strings.timeNow
+        diffSec < 3600L -> "${diffSec / 60L} ${strings.timeMinSuffix}"
+        diffSec < 86_400L -> "${diffSec / 3600L} ${strings.timeHourSuffix}"
+        else -> "${diffSec / 86_400L} ${strings.timeDaySuffix}"
     }
 }

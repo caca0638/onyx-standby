@@ -2,6 +2,8 @@ package com.standby.amoled
 
 import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandBySettings
+import com.standby.amoled.i18n.AppLanguage
+import com.standby.amoled.i18n.AppStringsProvider
 import com.standby.amoled.media.MediaPlaybackUiState
 import com.standby.amoled.media.NotificationBadgeAggregator
 import com.standby.amoled.media.NotificationBadgeCandidate
@@ -529,5 +531,44 @@ class StandByLogicTest {
         assertTrue(compact.splitCanvasClockWidthDp < large.splitCanvasClockWidthDp)
         assertTrue(compact.giantCanvasClockWidthDp < large.giantCanvasClockWidthDp)
         assertTrue(compact.pomodoroRingSizeDp < large.pomodoroRingSizeDp)
+    }
+
+    @Test
+    fun appLanguageAndStringsCoverAllLanguagesStylesAndLocales() {
+        // Default language is English; unknown codes safely fall back to EN
+        assertEquals(AppLanguage.EN, StandBySettings().language)
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode(null))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("de"))
+        assertEquals(AppLanguage.TR, AppLanguage.fromCode("tr"))
+        assertEquals(AppLanguage.ES, AppLanguage.fromCode("ES"))
+
+        // Every supported language defines non-blank labels for all 8 clock styles, 12 accents, and 4 pages
+        for (lang in AppLanguage.entries) {
+            val s = AppStringsProvider.forLanguage(lang)
+            assertEquals(lang, s.language)
+            assertEquals(4, s.pageLabels.size)
+            assertTrue(s.pageLabels.all { it.isNotBlank() })
+            for (style in ClockStyle.entries) {
+                assertTrue(s.clockStyleLabel(style).isNotBlank())
+            }
+            for (preset in AccentPreset.entries) {
+                assertTrue(s.accentLabel(preset).isNotBlank())
+            }
+            val sampleDate = java.time.LocalDate.of(2026, 12, 7)
+            assertTrue(sampleDate.format(AppStringsProvider.fullDateFormatter(lang)).isNotBlank())
+            assertTrue(sampleDate.format(AppStringsProvider.compactDateFormatter(lang)).isNotBlank())
+            assertTrue(sampleDate.format(AppStringsProvider.shortDateFormatter(lang)).isNotBlank())
+        }
+
+        // Locale-aware alarm formatting across EN, TR, ES
+        val zone = ZoneId.of("Europe/Istanbul")
+        val now = ZonedDateTime.of(2026, 12, 6, 22, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val threeDaysLater = ZonedDateTime.of(2026, 12, 9, 8, 15, 0, 0, zone).toInstant().toEpochMilli()
+        val enAlarm = AlarmMonitor.formatAlarmLabel(threeDaysLater, now, use24Hour = true, zoneId = zone, locale = AppLanguage.EN.locale)
+        val trAlarm = AlarmMonitor.formatAlarmLabel(threeDaysLater, now, use24Hour = true, zoneId = zone, locale = AppLanguage.TR.locale)
+        val esAlarm = AlarmMonitor.formatAlarmLabel(threeDaysLater, now, use24Hour = true, zoneId = zone, locale = AppLanguage.ES.locale)
+        assertTrue(enAlarm.endsWith("08:15") && enAlarm.length > 5)
+        assertTrue(trAlarm.endsWith("08:15") && trAlarm.length > 5)
+        assertTrue(esAlarm.endsWith("08:15") && esAlarm.length > 5)
     }
 }

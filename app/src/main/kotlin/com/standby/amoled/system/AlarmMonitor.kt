@@ -26,13 +26,7 @@ data class NextAlarmState(
  */
 object AlarmMonitor {
 
-    private val turkishLocale: Locale = Locale.forLanguageTag("tr-TR")
-    private val time24Formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", turkishLocale)
-    private val time12Formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("hh:mm a", turkishLocale)
-    private val day24Formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", turkishLocale)
-    private val day12Formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE hh:mm a", turkishLocale)
-    private val date24Formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM HH:mm", turkishLocale)
-    private val date12Formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM hh:mm a", turkishLocale)
+    private val defaultLocale: Locale = Locale.US
 
     fun readNextAlarm(context: Context): NextAlarmState {
         val manager = context.applicationContext.getSystemService(AlarmManager::class.java)
@@ -70,30 +64,23 @@ object AlarmMonitor {
         }
     }.distinctUntilChanged()
 
-    /**
-     * Pure formatting helper for displaying the next alarm badge cleanly.
-     */
     fun formatAlarmLabel(
         triggerTimeMs: Long,
         nowMs: Long,
         use24Hour: Boolean,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = defaultLocale
     ): String {
         val deltaMs = triggerTimeMs - nowMs
         val alarmDateTime = Instant.ofEpochMilli(triggerTimeMs).atZone(zoneId)
-        val raw = when {
-            deltaMs <= 24L * 60L * 60L * 1000L -> {
-                alarmDateTime.format(if (use24Hour) time24Formatter else time12Formatter)
-            }
-            deltaMs <= 7L * 24L * 60L * 60L * 1000L -> {
-                alarmDateTime.format(if (use24Hour) day24Formatter else day12Formatter)
-            }
-            else -> {
-                alarmDateTime.format(if (use24Hour) date24Formatter else date12Formatter)
-            }
+        val pattern = when {
+            deltaMs <= 24L * 60L * 60L * 1000L -> if (use24Hour) "HH:mm" else "hh:mm a"
+            deltaMs <= 7L * 24L * 60L * 60L * 1000L -> if (use24Hour) "EEE HH:mm" else "EEE hh:mm a"
+            else -> if (use24Hour) "d MMM HH:mm" else "d MMM hh:mm a"
         }
+        val raw = alarmDateTime.format(DateTimeFormatter.ofPattern(pattern, locale))
         return raw.replaceFirstChar { ch ->
-            if (ch.isLowerCase()) ch.titlecase(turkishLocale) else ch.toString()
+            if (ch.isLowerCase()) ch.titlecase(locale) else ch.toString()
         }
     }
 }

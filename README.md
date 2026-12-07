@@ -1,6 +1,6 @@
-# AMOLED StandBy
+# Onyx StandBy
 
-> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with a **~1.31 MB** release APK and **zero `INTERNET` permission**.
+> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.3 MB** release APK, and **zero `INTERNET` permission**.
 
 ---
 
@@ -37,12 +37,14 @@
   2. **Giant Clock:** Frameless whisper-minimal top status strip with ~70–78% vertical clock presence.
   3. **Music Spotlight:** Album-art focused full-screen player.
   4. **Focus (Pomodoro):** `25/5`, `50/10`, `15/5` presets, drift-free `elapsedRealtime` timer, minute-aligned ticks in dimmed AOD (toggleable in Settings).
+- **Instant Multi-Language Support (`EN · TR · ES`):** Launches in English by default with a minimal segmented **EN | TR | ES** switcher on the first-launch welcome card and inside Settings — updates every screen, date format, clock face name, notification sheet, foreground service notification, and Quick Settings tile instantaneously without restarting the app.
+- **Calm First-Launch Setup Card:** One-time pure-black welcome sheet that lets you pick your language and optionally grant permissions (or skip straight into StandBy).
 - **Interactive Notification Badges:** Borderless monochrome app icons with generous invisible touch targets; tap any badge to open a calm **AMOLED Quick Notification Sheet** with **Open**, **Dismiss**, and automatic **lockscreen privacy shield** (`KeyguardManager.requestDismissKeyguard`).
 - **Pocket Protection 2.0 & Automation:**
   - Triggers dimmed Auto-AOD only after **1.2s of stationary sideways placement** (prevents false wakeups while pocketing or walking).
   - Multi-signal pocket detection combining accelerometer stillness + proximity + ambient light.
   - Auto-closes and drops `FLAG_KEEP_SCREEN_ON` when held upright, placed face-down, or pocketed.
-  - **15% Low-Battery Guard**, **Quick Settings Tile** (*Oto-AOD*), **Android Screen Saver (`DreamService`)**, **vertical drag brightness gesture**, and **AOD double-tap exit**.
+  - **15% Low-Battery Guard**, **Quick Settings Tile** (*Auto-AOD*), **Android Screen Saver (`DreamService`)**, **vertical drag brightness gesture**, and **AOD double-tap exit**.
 
 ---
 
@@ -64,11 +66,11 @@
    - **Notification access** — required for media controls and clickable notification icons.
    - **Unrestricted battery** — prevents aggressive OEMs from killing the screen-off listener.
 2. **OEM-Specific Tips:**
-   - **Samsung (One UI):** Optionally select *Settings → Display → Screen saver → AMOLED StandBy*, or automate via *Modes and Routines*.
+   - **Samsung (One UI):** Optionally select *Settings → Display → Screen saver → Onyx StandBy*, or automate via *Modes and Routines*.
    - **Xiaomi / Redmi / Poco (HyperOS / MIUI):** Enable *Autostart*, *Show on Lock screen*, and *Battery: No restrictions* in App Info.
    - **Google Pixel / Motorola / Nothing:** Set battery usage to *Unrestricted*.
    - **OnePlus / Oppo / Realme / Honor:** Enable *Allow background activity* and *Auto-launch* in App Info.
-3. *(Optional)* Add the **Oto-AOD** tile via your Android Quick Settings editor.
+3. *(Optional)* Add the **Auto-AOD** tile via your Android Quick Settings editor.
 
 ---
 

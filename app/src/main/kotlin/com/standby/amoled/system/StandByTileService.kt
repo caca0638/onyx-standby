@@ -6,6 +6,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.standby.amoled.data.StandByPreferences
+import com.standby.amoled.i18n.AppStringsProvider
 
 /**
  * Quick Settings tile allowing one-tap toggle of background Auto-AOD monitoring
@@ -30,9 +31,10 @@ class StandByTileService : TileService() {
 
     private fun updateTileState(enabled: Boolean) {
         val tile = qsTile ?: return
+        val strings = AppStringsProvider.forLanguage(StandByPreferences(this).settings.value.language)
         tile.state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (enabled) "Aktif" else "Kapalı"
+            tile.subtitle = if (enabled) strings.tileActive else strings.tileInactive
         }
         tile.updateTile()
     }

@@ -1,6 +1,6 @@
 # Third-Party Licenses & Font Attributions
 
-AMOLED StandBy bundles the following open-source fonts and uses open-source libraries:
+Onyx StandBy bundles the following open-source fonts and uses open-source libraries:
 
 ---
 

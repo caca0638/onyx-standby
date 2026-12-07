@@ -63,6 +63,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandBySettings
+import com.standby.amoled.i18n.AppStringsProvider
+import com.standby.amoled.i18n.LocalStrings
+import com.standby.amoled.i18n.StandByStrings
 import com.standby.amoled.media.NotificationBadgeItem
 import com.standby.amoled.media.NotificationBadgesUiState
 import com.standby.amoled.system.AlarmMonitor
@@ -72,8 +75,6 @@ import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.ClockFonts
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -84,11 +85,6 @@ private val TightLineHeightStyle = LineHeightStyle(
     alignment = LineHeightStyle.Alignment.Center,
     trim = LineHeightStyle.Trim.Both
 )
-private val ClockFaceTurkishLocale: Locale = Locale.forLanguageTag("tr-TR")
-private val ClockFaceDateFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMMM EEEE", ClockFaceTurkishLocale)
-private val ClockFaceCompactDateFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMM", ClockFaceTurkishLocale)
 
 /**
  * Unified flagship clock renderer supporting all 8 AMOLED styles.
@@ -255,14 +251,18 @@ private fun ClockFaceContent(
     }
 }
 
-private fun formatHourMinute(now: LocalDateTime, use24Hour: Boolean): Triple<String, String, String?> {
+private fun formatHourMinute(
+    now: LocalDateTime,
+    use24Hour: Boolean,
+    strings: StandByStrings
+): Triple<String, String, String?> {
     val hour = if (use24Hour) {
         now.hour
     } else {
         val h12 = now.hour % 12
         if (h12 == 0) 12 else h12
     }
-    val amPm = if (!use24Hour) (if (now.hour < 12) "ÖÖ" else "ÖS") else null
+    val amPm = if (!use24Hour) (if (now.hour < 12) strings.amLabel else strings.pmLabel) else null
     return Triple(
         hour.toString().padStart(2, '0'),
         now.minute.toString().padStart(2, '0'),
@@ -277,8 +277,10 @@ private fun ClockDateHeader(
     centered: Boolean,
     minimal: Boolean = false
 ) {
-    val dateTextUpper = remember(now.toLocalDate()) {
-        now.format(ClockFaceDateFormatter).uppercase(ClockFaceTurkishLocale)
+    val strings = LocalStrings.current
+    val dateTextUpper = remember(now.toLocalDate(), strings.language) {
+        val formatter = AppStringsProvider.fullDateFormatter(strings.language)
+        now.format(formatter).uppercase(strings.language.locale)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -322,7 +324,8 @@ private fun StandBySculpturalDigitalBlock(
     isMiniPreview: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour)
+    val strings = LocalStrings.current
+    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour, strings)
     val secStr = now.second.toString().padStart(2, '0')
     val scaledSize = digitSize * 0.96f
 
@@ -712,7 +715,8 @@ private fun SolariFlipClockBlock(
     isMiniPreview: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour)
+    val strings = LocalStrings.current
+    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour, strings)
     val secStr = now.second.toString().padStart(2, '0')
     val tileDigitSize = digitSize * (if (isMiniPreview) 1.02f else 0.94f)
     val topTileColor = if (isAodDimmed) AmoledBlack else palette.cardBg
@@ -882,7 +886,8 @@ private fun GalleryThinClockBlock(
     isMiniPreview: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour)
+    val strings = LocalStrings.current
+    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour, strings)
     val secStr = now.second.toString().padStart(2, '0')
     val scaledSize = digitSize * 0.98f
 
@@ -964,7 +969,8 @@ private fun DotMatrixClockBlock(
     isMiniPreview: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour)
+    val strings = LocalStrings.current
+    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour, strings)
     val secStr = now.second.toString().padStart(2, '0')
     val h1 = hourStr[0] - '0'
     val h2 = hourStr[1] - '0'
@@ -1069,7 +1075,8 @@ private fun CleanHollowOutlineClockBlock(
     isMiniPreview: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour)
+    val strings = LocalStrings.current
+    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour, strings)
     val secStr = now.second.toString().padStart(2, '0')
     // BebasNeue is tall condensed -> scale up cleanly for dramatic architectural presence
     val posterSize = digitSize * (if (isMiniPreview) 1.22f else 1.26f)
@@ -1165,7 +1172,8 @@ private fun OrbitalClockBlock(
     isMiniPreview: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour)
+    val strings = LocalStrings.current
+    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour, strings)
     val angles = ClockFaceGeometry.orbitalAngles(
         hour24 = now.hour,
         minute = now.minute,
@@ -1173,8 +1181,9 @@ private fun OrbitalClockBlock(
         use24Hour = use24Hour,
         showSeconds = showSeconds && !isMiniPreview
     )
-    val compactDate = remember(now.toLocalDate()) {
-        now.format(ClockFaceCompactDateFormatter).uppercase(ClockFaceTurkishLocale)
+    val compactDate = remember(now.toLocalDate(), strings.language) {
+        val formatter = AppStringsProvider.compactDateFormatter(strings.language)
+        now.format(formatter).uppercase(strings.language.locale)
     }
     val readoutSize = (dialSize.value * (if (isMiniPreview) 0.19f else 0.175f)).coerceIn(10f, 54f).sp
     val readoutStyle = remember(readoutSize, palette.primaryText) {
@@ -1344,7 +1353,8 @@ private fun PrecisionSevenSegmentClockBlock(
     isMiniPreview: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour)
+    val strings = LocalStrings.current
+    val (hourStr, minStr, amPm) = formatHourMinute(now, use24Hour, strings)
     val secStr = now.second.toString().padStart(2, '0')
     val h1 = hourStr[0] - '0'
     val h2 = hourStr[1] - '0'
@@ -1655,8 +1665,9 @@ fun ClockStylePreviewCard(
                 }
             }
 
+            val strings = LocalStrings.current
             Text(
-                text = style.labelTr,
+                text = strings.clockStyleLabel(style),
                 color = if (selected) accent else Color(0xFFA0A0A8),
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -1678,14 +1689,16 @@ fun AlarmPill(
     palette: StandByPalette,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     val triggerMs = alarm.triggerTimeMs ?: return
     val currentMinuteKey = clockState.value.minute + clockState.value.hour * 60 + clockState.value.dayOfYear * 1440
-    val formatted = remember(triggerMs, use24Hour, currentMinuteKey) {
+    val formatted = remember(triggerMs, use24Hour, currentMinuteKey, strings.language) {
         val nowMs = clockState.value.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         AlarmMonitor.formatAlarmLabel(
             triggerTimeMs = triggerMs,
             nowMs = nowMs,
-            use24Hour = use24Hour
+            use24Hour = use24Hour,
+            locale = strings.language.locale
         )
     }
 
@@ -1702,7 +1715,7 @@ fun AlarmPill(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Alarm,
-                contentDescription = "Sıradaki alarm",
+                contentDescription = strings.nextAlarmDesc,
                 tint = palette.accent,
                 modifier = Modifier.size(15.dp)
             )
@@ -1731,16 +1744,18 @@ fun WhisperMinimalStatusStrip(
     palette: StandByPalette,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     val now = clockState.value
-    val dateUpper = remember(now.toLocalDate()) {
-        now.format(ClockFaceDateFormatter).uppercase(ClockFaceTurkishLocale)
+    val dateUpper = remember(now.toLocalDate(), strings.language) {
+        val formatter = AppStringsProvider.fullDateFormatter(strings.language)
+        now.format(formatter).uppercase(strings.language.locale)
     }
     val triggerMs = alarm.triggerTimeMs
     val currentMinuteKey = now.minute + now.hour * 60 + now.dayOfYear * 1440
-    val alarmText = remember(triggerMs, use24Hour, currentMinuteKey) {
+    val alarmText = remember(triggerMs, use24Hour, currentMinuteKey, strings.language) {
         triggerMs?.let {
             val nowMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            AlarmMonitor.formatAlarmLabel(it, nowMs, use24Hour)
+            AlarmMonitor.formatAlarmLabel(it, nowMs, use24Hour, locale = strings.language.locale)
         }
     }
     val batteryColor = when {
@@ -1803,7 +1818,7 @@ fun WhisperMinimalStatusStrip(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Alarm,
-                    contentDescription = "Sıradaki alarm",
+                    contentDescription = strings.nextAlarmDesc,
                     tint = palette.accent.copy(alpha = 0.85f),
                     modifier = Modifier.size(13.dp)
                 )

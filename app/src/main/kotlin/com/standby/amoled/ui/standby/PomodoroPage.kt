@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.standby.amoled.data.StandBySettings
+import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.system.PomodoroPhase
 import com.standby.amoled.system.PomodoroPreset
 import com.standby.amoled.system.PomodoroState
@@ -76,6 +77,7 @@ fun PomodoroPage(
     isPageActive: Boolean,
     onStateChange: (PomodoroState) -> Unit
 ) {
+    val strings = LocalStrings.current
     val haptic = LocalHapticFeedback.current
     var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
@@ -143,9 +145,9 @@ fun PomodoroPage(
                 ) {
                     Text(
                         text = if (state.completedFocusSessions > 0) {
-                            "ODAK • ${state.completedFocusSessions} TUR"
+                            strings.focusRoundsFormat.format(state.completedFocusSessions)
                         } else {
-                            "AMOLED ODAKLANMA"
+                            strings.focusTitle
                         },
                         color = ringColor,
                         fontSize = 12.sp,
@@ -209,9 +211,9 @@ fun PomodoroPage(
         ) {
             Text(
                 text = if (state.completedFocusSessions > 0) {
-                    "ODAKLANMA • ${state.completedFocusSessions} TUR"
+                    strings.focusRoundsFormat.format(state.completedFocusSessions)
                 } else {
-                    "AMOLED ODAKLANMA"
+                    strings.focusTitle
                 },
                 color = ringColor,
                 fontSize = 12.sp,
@@ -301,9 +303,10 @@ private fun PomodoroRing(
             )
         }
 
+        val strings = LocalStrings.current
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = phase.labelTr,
+                text = strings.pomodoroPhaseLabel(phase),
                 color = ringColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -322,9 +325,9 @@ private fun PomodoroRing(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = when {
-                    isRunning && isAodDimmed -> "Dakika Modu"
-                    isRunning -> "Çalışıyor"
-                    else -> "Hazır"
+                    isRunning && isAodDimmed -> strings.focusMinuteMode
+                    isRunning -> strings.focusRunning
+                    else -> strings.focusReady
                 },
                 color = palette.secondaryText,
                 fontSize = 11.sp,
@@ -383,6 +386,7 @@ private fun PomodoroControlRow(
     onReset: () -> Unit,
     onSkipPhase: () -> Unit
 ) {
+    val strings = LocalStrings.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -393,7 +397,7 @@ private fun PomodoroControlRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Refresh,
-                contentDescription = "Sıfırla",
+                contentDescription = strings.resetDesc,
                 tint = palette.secondaryText,
                 modifier = Modifier.size(28.dp)
             )
@@ -413,7 +417,7 @@ private fun PomodoroControlRow(
         ) {
             Icon(
                 imageVector = if (isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isRunning) "Duraklat" else "Başlat",
+                contentDescription = if (isRunning) strings.pauseDesc else strings.playDesc,
                 tint = AmoledBlack,
                 modifier = Modifier.size(playButtonSize * 0.56f)
             )
@@ -425,7 +429,7 @@ private fun PomodoroControlRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
-                contentDescription = "Sonraki faza geç",
+                contentDescription = strings.skipPhaseDesc,
                 tint = palette.secondaryText,
                 modifier = Modifier.size(28.dp)
             )

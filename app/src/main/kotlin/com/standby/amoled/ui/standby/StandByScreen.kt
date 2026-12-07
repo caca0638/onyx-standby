@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -71,6 +72,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandByPreferences
+import com.standby.amoled.i18n.AppStringsProvider
+import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.media.MediaPlaybackMonitor
 import com.standby.amoled.media.NotificationBadgeItem
 import com.standby.amoled.media.NotificationBadgeStore
@@ -81,6 +84,8 @@ import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.NextAlarmState
 import com.standby.amoled.system.PomodoroState
+import com.standby.amoled.system.StandByAutoTriggerService
+import com.standby.amoled.system.StandByTileService
 import com.standby.amoled.system.SystemSettingsHelper
 import com.standby.amoled.ui.theme.AmoledBlack
 import kotlinx.coroutines.delay
@@ -88,8 +93,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalDateTime
 import kotlin.math.cos
 import kotlin.math.sin
-
-private val PAGE_LABELS = listOf("Saat + Müzik", "Dev Saat", "Müzik Sahnesi", "Odak")
 
 @Composable
 fun StandByScreen(
@@ -113,6 +116,7 @@ fun StandByScreen(
         configuration.screenWidthDp > configuration.screenHeightDp
 
     val settings by preferences.settings.collectAsStateWithLifecycle()
+    val strings = remember(settings.language) { AppStringsProvider.forLanguage(settings.language) }
     val mediaState by mediaMonitor.state.collectAsStateWithLifecycle()
     val batteryFlow = remember(context) { BatteryMonitor.observe(context) }
     val batteryState by batteryFlow.collectAsStateWithLifecycle(initialValue = BatteryState())
@@ -144,7 +148,8 @@ fun StandByScreen(
     val selectedBadgeItem = remember(badgeState.items, selectedBadgePkg) {
         selectedBadgePkg?.let { pkg -> badgeState.items.firstOrNull { it.packageName == pkg } }
     }
-    val hasActiveOverlay = showSettings || selectedBadgeItem != null
+    val showOnboarding = !settings.onboardingCompleted && !isAodSession && !isDreamMode
+    val hasActiveOverlay = showSettings || selectedBadgeItem != null || showOnboarding
 
     LaunchedEffect(selectedBadgeItem) {
         if (selectedBadgeItem == null && selectedBadgePkg != null) {
@@ -363,6 +368,7 @@ fun StandByScreen(
     )
     val doubleTapExitEnabled = settings.gesturesEnabled && (isAodSession || isDreamMode)
 
+    CompositionLocalProvider(LocalStrings provides strings) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -534,7 +540,7 @@ fun StandByScreen(
 
         // Transient feedback pill: TopCenter on Split page (empty gap between clock & music), TopStart elsewhere
         val topStartPillText = when {
-            brightnessHudPercent != null -> "Parlaklık %${brightnessHudPercent ?: 0}"
+            brightnessHudPercent != null -> "${strings.brightnessLabel} ${brightnessHudPercent ?: 0}%"
             styleToastLabel != null -> styleToastLabel
             else -> null
         }
@@ -603,14 +609,14 @@ fun StandByScreen(
                         onClick = {
                             val nextStyle = settings.clockStyle.next()
                             preferences.update { it.copy(clockStyle = nextStyle) }
-                            styleToastLabel = nextStyle.labelTr
+                            styleToastLabel = strings.clockStyleLabel(nextStyle)
                             styleToastTrigger++
                             hudTrigger++
                         }
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Schedule,
-                            contentDescription = "Saat stili: ${settings.clockStyle.labelTr}",
+                            contentDescription = "${strings.clockStylePrefix}: ${strings.clockStyleLabel(settings.clockStyle)}",
                             tint = palette.primaryText
                         )
                     }
@@ -623,7 +629,7 @@ fun StandByScreen(
                     ) {
                         Icon(
                             imageVector = if (settings.nightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "Gece Modu",
+                            contentDescription = strings.nightModeDesc,
                             tint = if (settings.nightMode) palette.accent else palette.primaryText
                         )
                     }
@@ -635,7 +641,7 @@ fun StandByScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Ayarlar",
+                            contentDescription = strings.settingsDesc,
                             tint = palette.primaryText
                         )
                     }
@@ -645,7 +651,7 @@ fun StandByScreen(
                         IconButton(onClick = exitAction) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = if (isDreamMode) "Ekran koruyucudan çık" else "AOD modunu kapat",
+                                contentDescription = if (isDreamMode) strings.exitDreamDesc else strings.exitAodDesc,
                                 tint = palette.secondaryText
                             )
                         }
@@ -732,6 +738,7 @@ fun StandByScreen(
                 onUpdateSettings = { transform ->
                     val beforeAutoAod = settings.autoAodEnabled
                     val beforeAutoClose = settings.autoCloseOnPortrait
+                    val beforeLanguage = settings.language
                     preferences.update(transform)
                     val updated = preferences.settings.value
                     if (beforeAutoAod != updated.autoAodEnabled) {
@@ -739,6 +746,10 @@ fun StandByScreen(
                     }
                     if (beforeAutoClose != updated.autoCloseOnPortrait) {
                         onAutoCloseOnPortraitChanged(updated.autoCloseOnPortrait)
+                    }
+                    if (beforeLanguage != updated.language) {
+                        StandByTileService.requestTileSync(context)
+                        StandByAutoTriggerService.refreshLanguage(context)
                     }
                 },
                 onOpenNotificationSettings = {
@@ -767,6 +778,39 @@ fun StandByScreen(
                 }
             )
         }
+
+        // First-launch onboarding welcome & optional setup card
+        AnimatedVisibility(
+            visible = showOnboarding,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(200))
+        ) {
+            OnboardingOverlay(
+                selectedLanguage = settings.language,
+                accent = palette.accent,
+                hasOverlayAccess = hasOverlayAccess,
+                hasNotificationAccess = mediaState.hasPermission,
+                isBatteryUnrestricted = isBatteryUnrestricted,
+                onLanguageSelected = { lang ->
+                    preferences.update { it.copy(language = lang) }
+                    StandByTileService.requestTileSync(context)
+                    StandByAutoTriggerService.refreshLanguage(context)
+                },
+                onOpenOverlaySettings = {
+                    SystemSettingsHelper.openOverlayPermissionSettings(context)
+                },
+                onOpenNotificationSettings = {
+                    SystemSettingsHelper.openNotificationListenerSettings(context)
+                },
+                onOpenBatterySettings = {
+                    SystemSettingsHelper.openBatteryOptimizationSettings(context)
+                },
+                onComplete = {
+                    preferences.update { it.copy(onboardingCompleted = true) }
+                }
+            )
+        }
+    }
     }
 }
 
@@ -776,6 +820,7 @@ private fun PageIndicatorPill(
     pageCount: Int,
     palette: StandByPalette
 ) {
+    val strings = LocalStrings.current
     val currentPage = pagerState.currentPage.coerceIn(0, pageCount - 1)
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -799,7 +844,7 @@ private fun PageIndicatorPill(
                 )
             }
             Text(
-                text = PAGE_LABELS[currentPage],
+                text = strings.pageLabels[currentPage],
                 color = palette.secondaryText,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,

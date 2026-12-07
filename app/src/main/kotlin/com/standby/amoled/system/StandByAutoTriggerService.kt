@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.standby.amoled.MainActivity
 import com.standby.amoled.R
 import com.standby.amoled.data.StandByPreferences
+import com.standby.amoled.i18n.AppStringsProvider
 
 /**
  * Lightweight background listener that stays idle until ACTION_SCREEN_OFF fires.
@@ -194,6 +195,12 @@ class StandByAutoTriggerService : Service() {
                 return START_NOT_STICKY
             }
             isServiceRunning = true
+        } else if (intent?.action == ACTION_REFRESH_LANGUAGE) {
+            ensureNotificationChannel()
+            runCatching {
+                val manager = getSystemService(NotificationManager::class.java)
+                manager?.notify(NOTIFICATION_ID, buildNotification())
+            }
         }
         registerScreenReceiver()
         return START_STICKY
@@ -368,12 +375,13 @@ class StandByAutoTriggerService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
+        val strings = AppStringsProvider.forLanguage(preferences.settings.value.language)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Oto-AOD Sensör Dinleyici",
+            strings.serviceChannelName,
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "Telefonu yan yatırıp ekranı kapattığında AMOLED StandBy'ı otomatik açar."
+            description = strings.serviceChannelDesc
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
@@ -383,6 +391,7 @@ class StandByAutoTriggerService : Service() {
     }
 
     private fun buildNotification(): Notification {
+        val strings = AppStringsProvider.forLanguage(preferences.settings.value.language)
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -395,8 +404,8 @@ class StandByAutoTriggerService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_standby)
-            .setContentTitle("AMOLED StandBy Oto-AOD Hazır")
-            .setContentText("Yan yatırıp ekranı kapattığında karanlık modda açılır")
+            .setContentTitle(strings.serviceNotifTitle)
+            .setContentText(strings.serviceNotifBody)
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
@@ -408,6 +417,7 @@ class StandByAutoTriggerService : Service() {
     }
 
     companion object {
+        private const val ACTION_REFRESH_LANGUAGE = "com.standby.amoled.action.REFRESH_LANGUAGE"
         private const val CHANNEL_ID = "standby_auto_aod_channel"
         private const val NOTIFICATION_ID = 1042
         private const val SENSOR_WATCH_TIMEOUT_MS = 6500L
@@ -441,6 +451,17 @@ class StandByAutoTriggerService : Service() {
             val intent = Intent(appContext, StandByAutoTriggerService::class.java)
             runCatching {
                 appContext.stopService(intent)
+            }
+        }
+
+        fun refreshLanguage(context: Context) {
+            if (!isServiceRunning) return
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, StandByAutoTriggerService::class.java).apply {
+                action = ACTION_REFRESH_LANGUAGE
+            }
+            runCatching {
+                appContext.startService(intent)
             }
         }
     }

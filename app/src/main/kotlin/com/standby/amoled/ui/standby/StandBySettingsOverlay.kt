@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandBySettings
+import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.AmoledColorSpectrum
@@ -106,11 +107,14 @@ fun StandBySettingsOverlay(
     onPreviewAccent: (Color?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val accent = previewAccentColor ?: settings.resolvedAccentColor
     val isSamsung = remember { Build.MANUFACTURER.equals("samsung", ignoreCase = true) }
-    val deviceLabel = remember {
-        val model = Build.MODEL?.trim().orEmpty()
-        if (model.isNotBlank()) "$model • AMOLED StandBy" else "AMOLED Masaüstü Hub"
+    val deviceModel = remember { Build.MODEL?.trim().orEmpty() }
+    val deviceLabel = if (deviceModel.isNotBlank()) {
+        "$deviceModel • Onyx StandBy"
+    } else {
+        strings.settingsSubtitleDefault
     }
     var localAodBrightness by remember(settings.aodBrightnessLevel) {
         mutableFloatStateOf(settings.aodBrightnessLevel)
@@ -155,15 +159,15 @@ fun StandBySettingsOverlay(
                 ) {
                     Column {
                         Text(
-                            text = "AMOLED StandBy Ayarları",
+                            text = strings.settingsTitle,
                             color = TextPrimary,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = when {
-                                isDreamMode -> "Ekran Koruyucu Modu Aktif"
-                                isAodSession -> "Oto-AOD Karanlık Mod Aktif"
+                                isDreamMode -> strings.settingsSubtitleDream
+                                isAodSession -> strings.settingsSubtitleAod
                                 else -> deviceLabel
                             },
                             color = TextSecondary,
@@ -173,7 +177,7 @@ fun StandBySettingsOverlay(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Kapat",
+                            contentDescription = strings.closeAction,
                             tint = TextPrimary
                         )
                     }
@@ -181,9 +185,32 @@ fun StandBySettingsOverlay(
 
                 HorizontalDivider(color = SurfaceCardBorder)
 
+                // Minimal inline Language Switcher (EN · TR · ES)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.languageLabel,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    MinimalLanguageSwitcher(
+                        selected = settings.language,
+                        accent = accent,
+                        onSelect = { lang ->
+                            onUpdateSettings { it.copy(language = lang) }
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = SurfaceCardBorder)
+
                 // Automatic Gyro + Screen-Off AOD Section
                 Text(
-                    text = "OTOMATİK YAN-YATIK AOD (SENSÖR)",
+                    text = strings.sectionAutoAod,
                     color = accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -191,8 +218,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Yan Yatırıp Ekranı Kapatınca Otomatik Aç",
-                    subtitle = "Telefon 1.2 sn hareketsiz yatay durduğunda karanlık AMOLED AOD modunu başlatır",
+                    title = strings.autoAodTitle,
+                    subtitle = strings.autoAodSubtitle,
                     checked = settings.autoAodEnabled,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -201,11 +228,11 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Sadece Şarjdayken Tetikle",
+                    title = strings.chargingOnlyTitle,
                     subtitle = if (settings.autoAodChargingOnly) {
-                        "Açık — Yalnızca şarjdayken yan yatınca otomatik açılır"
+                        strings.chargingOnlyOn
                     } else {
-                        "Kapalı — Hem şarjda hem pildeyken yan yatınca otomatik açılır"
+                        strings.chargingOnlyOff
                     },
                     checked = settings.autoAodChargingOnly,
                     enabled = settings.autoAodEnabled,
@@ -216,8 +243,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Düşük Pil Koruması (%15 Altı)",
-                    subtitle = "Şarjda değilken pil %15 veya altındaysa Oto-AOD'u otomatik durdurur",
+                    title = strings.lowBatteryTitle,
+                    subtitle = strings.lowBatterySubtitle,
                     checked = settings.lowBatteryGuardEnabled,
                     enabled = settings.autoAodEnabled,
                     accent = accent,
@@ -227,8 +254,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Cep ve Dikey Konumda Otomatik Kapat",
-                    subtitle = "Telefonu dikey tuttuğunda, yüzüstü çevirdiğinde veya cebe koyduğunda AOD kapanır",
+                    title = strings.autoCloseTitle,
+                    subtitle = strings.autoCloseSubtitle,
                     checked = settings.autoCloseOnPortrait,
                     enabled = settings.autoAodEnabled,
                     accent = accent,
@@ -255,14 +282,14 @@ fun StandBySettingsOverlay(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "AOD Karanlık Parlaklık",
+                                text = strings.aodBrightnessTitle,
                                 color = TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
                         Text(
-                            text = "%${brightnessPercent(localAodBrightness, AOD_BRIGHTNESS_MIN, AOD_BRIGHTNESS_MAX)}",
+                            text = "${brightnessPercent(localAodBrightness, AOD_BRIGHTNESS_MIN, AOD_BRIGHTNESS_MAX)}%",
                             color = accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -292,7 +319,7 @@ fun StandBySettingsOverlay(
 
                 // Setup & Permissions Section
                 Text(
-                    text = "KURULUM VE İZİNLER",
+                    text = strings.sectionSetup,
                     color = accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -301,58 +328,48 @@ fun StandBySettingsOverlay(
 
                 SetupActionCard(
                     icon = Icons.Rounded.Layers,
-                    title = "Ekran Kapalıyken Açılma İzni",
-                    subtitle = if (hasOverlayAccess) {
-                        "Aktif — Ekran kapalıyken yan yatırdığında AMOLED StandBy otomatik açılabilir."
-                    } else {
-                        "Ekran kapandığında otomatik açılabilmek için 'Diğer uygulamaların üzerinde göster' izni gerekir."
-                    },
-                    badgeText = if (hasOverlayAccess) "Aktif" else "Gerekli",
+                    title = strings.overlayTitle,
+                    subtitle = if (hasOverlayAccess) strings.overlayOn else strings.overlayOff,
+                    badgeText = if (hasOverlayAccess) strings.badgeActive else strings.badgeRequired,
                     badgeColor = if (hasOverlayAccess) ChargingGreen else AccentPreset.AMBER.color,
-                    buttonText = if (hasOverlayAccess) "Yönet" else "İzni Aç",
+                    buttonText = if (hasOverlayAccess) strings.btnManage else strings.btnAllow,
                     accent = accent,
                     onClick = onOpenOverlaySettings
                 )
 
                 SetupActionCard(
                     icon = Icons.Rounded.BatterySaver,
-                    title = if (isSamsung) "Arka Plan Pil İzni (One UI)" else "Arka Plan Pil İzni",
-                    subtitle = if (isBatteryUnrestricted) {
-                        "Sınırsız — Sistem sensör dinleyiciyi uykuya almayacak."
-                    } else if (isSamsung) {
-                        "One UI'ın sensör dinleyiciyi kapatmaması için pil kısıtlamasını kaldırın."
-                    } else {
-                        "Sistemin sensör dinleyiciyi arka planda kapatmaması için pil kısıtlamasını kaldırın."
+                    title = if (isSamsung) strings.batteryPermSamsungTitle else strings.batteryPermTitle,
+                    subtitle = when {
+                        isBatteryUnrestricted -> strings.batteryPermOn
+                        isSamsung -> strings.batteryPermSamsungOff
+                        else -> strings.batteryPermOff
                     },
-                    badgeText = if (isBatteryUnrestricted) "Aktif" else "Önerilir",
+                    badgeText = if (isBatteryUnrestricted) strings.badgeActive else strings.badgeRecommended,
                     badgeColor = if (isBatteryUnrestricted) ChargingGreen else AccentPreset.ICE_BLUE.color,
-                    buttonText = if (isBatteryUnrestricted) "Yönet" else "İzin Ver",
+                    buttonText = if (isBatteryUnrestricted) strings.btnManage else strings.btnAllow,
                     accent = accent,
                     onClick = onOpenBatterySettings
                 )
 
                 SetupActionCard(
                     icon = Icons.Rounded.NotificationsActive,
-                    title = "Müzik Kontrolü (Bildirim Erişimi)",
-                    subtitle = if (hasNotificationAccess) {
-                        "Aktif — Spotify, YouTube Music ve medya oynatıcıları kontrol edilebilir."
-                    } else {
-                        "Spotify / YouTube Music şarkı bilgisi için izin gerekli."
-                    },
-                    badgeText = if (hasNotificationAccess) "Aktif" else "Gerekli",
+                    title = strings.notifPermTitle,
+                    subtitle = if (hasNotificationAccess) strings.notifPermOn else strings.notifPermOff,
+                    badgeText = if (hasNotificationAccess) strings.badgeActive else strings.badgeRequired,
                     badgeColor = if (hasNotificationAccess) ChargingGreen else AccentPreset.AMBER.color,
-                    buttonText = if (hasNotificationAccess) "Yönet" else "İzni Aç",
+                    buttonText = if (hasNotificationAccess) strings.btnManage else strings.btnAllow,
                     accent = accent,
                     onClick = onOpenNotificationSettings
                 )
 
                 SetupActionCard(
                     icon = Icons.Rounded.ScreenLockLandscape,
-                    title = "Şarjda Otomatik Açılma (Ekran Koruyucu)",
-                    subtitle = "Telefon Ayarları → Ekran → Ekran koruyucu bölümünden AMOLED StandBy seçin.",
+                    title = strings.dreamTitle,
+                    subtitle = strings.dreamSubtitle,
                     badgeText = "DreamService",
                     badgeColor = AccentPreset.ICE_BLUE.color,
-                    buttonText = "Ayarları Aç",
+                    buttonText = strings.btnOpenSettings,
                     accent = accent,
                     onClick = onOpenDreamSettings
                 )
@@ -377,21 +394,13 @@ fun StandBySettingsOverlay(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                text = if (isSamsung) {
-                                    "Samsung Modlar ve Rutinler İpucu"
-                                } else {
-                                    "Tüm Android Cihazlar İçin İpucu"
-                                },
+                                text = if (isSamsung) strings.tipSamsungTitle else strings.tipGenericTitle,
                                 color = TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (isSamsung) {
-                                    "Telefonu yatay koyup şarja taktığında otomatik açılsın istersen: Ayarlar → Modlar ve Rutinler → Rutin Ekle → Eğer: Şarj durumu (Şarj oluyor) + Ekran yönü (Yatay) → Yap: Uygulama aç (AMOLED StandBy)."
-                                } else {
-                                    "Xiaomi / Redmi / OnePlus / Oppo cihazlarda ekran kapalıyken Oto-AOD'nin kesintisiz çalışması için Uygulama Bilgisi üzerinden 'Otomatik Başlatma' ve 'Pil: Kısıtlama Yok' seçeneklerini açık bırakın."
-                                },
+                                text = if (isSamsung) strings.tipSamsungBody else strings.tipGenericBody,
                                 color = TextSecondary,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp
@@ -404,7 +413,7 @@ fun StandBySettingsOverlay(
 
                 // Appearance Section
                 Text(
-                    text = "GÖRÜNÜM VE AMOLED KORUMA",
+                    text = strings.sectionAppearance,
                     color = accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -419,13 +428,13 @@ fun StandBySettingsOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Saat Kadranı Galerisi",
+                            text = strings.galleryTitle,
                             color = TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = settings.clockStyle.labelTr,
+                            text = strings.clockStyleLabel(settings.clockStyle),
                             color = accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -470,15 +479,15 @@ fun StandBySettingsOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Renk Stüdyosu (Göz Konforlu)",
+                            text = strings.colorStudioTitle,
                             color = TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
                         val activeColorLabel = if (previewAccentColor != null || settings.customAccentArgb != null) {
-                            "Özel • ${AmoledColorSpectrum.formatHex(accent.toArgb())}"
+                            "${strings.colorCustomPrefix} • ${AmoledColorSpectrum.formatHex(accent.toArgb())}"
                         } else {
-                            settings.accentPreset.labelTr
+                            strings.accentLabel(settings.accentPreset)
                         }
                         Text(
                             text = activeColorLabel,
@@ -521,7 +530,7 @@ fun StandBySettingsOverlay(
                                         if (selected) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
-                                                contentDescription = preset.labelTr,
+                                                contentDescription = strings.accentLabel(preset),
                                                 tint = AmoledBlack,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -566,14 +575,14 @@ fun StandBySettingsOverlay(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Ekran Parlaklığı",
+                                text = strings.screenBrightnessTitle,
                                 color = TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
                         Text(
-                            text = "%${brightnessPercent(localBrightness, STANDBY_BRIGHTNESS_MIN, STANDBY_BRIGHTNESS_MAX)}",
+                            text = "${brightnessPercent(localBrightness, STANDBY_BRIGHTNESS_MIN, STANDBY_BRIGHTNESS_MAX)}%",
                             color = accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -600,8 +609,8 @@ fun StandBySettingsOverlay(
                 }
 
                 SettingToggleRow(
-                    title = "Gece Modu (AMOLED Kırmızı)",
-                    subtitle = "Karanlık odada göz yormayan derin kırmızı tema ve düşük parlaklık",
+                    title = strings.nightModeTitle,
+                    subtitle = strings.nightModeSubtitle,
                     checked = settings.nightMode,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -610,8 +619,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "24 Saat Formatı",
-                    subtitle = "Kapalıysa 12 saat (ÖÖ / ÖS) formatında gösterir",
+                    title = strings.format24hTitle,
+                    subtitle = strings.format24hSubtitle,
                     checked = settings.use24Hour,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -620,8 +629,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Saniyeyi Göster",
-                    subtitle = "Saat yanında saniye bilgisini gösterir",
+                    title = strings.showSecondsTitle,
+                    subtitle = strings.showSecondsSubtitle,
                     checked = settings.showSeconds,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -630,8 +639,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "AMOLED Yanma Koruması",
-                    subtitle = "Her dakika içeriği birkaç piksel yumuşakça kaydırır",
+                    title = strings.burnInTitle,
+                    subtitle = strings.burnInSubtitle,
                     checked = settings.burnInProtection,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -643,7 +652,7 @@ fun StandBySettingsOverlay(
 
                 // Widgets & Gestures Section
                 Text(
-                    text = "BİLEŞENLER VE HIZLI JESTLER",
+                    text = strings.sectionWidgets,
                     color = accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -651,8 +660,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Sıradaki Alarmı Göster",
-                    subtitle = "Kurulu bir alarm varsa saatin yanında ince rozet olarak gösterir",
+                    title = strings.nextAlarmTitle,
+                    subtitle = strings.nextAlarmSubtitle,
                     checked = settings.showNextAlarm,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -661,8 +670,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Minimal Bildirim Rozetleri",
-                    subtitle = "İçerik göstermeden okunmamış uygulamaların monokrom ikon ve sayısını gösterir",
+                    title = strings.badgesTitle,
+                    subtitle = strings.badgesSubtitle,
                     checked = settings.showNotificationBadges,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -671,8 +680,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Odaklanma (Pomodoro) Sayfası",
-                    subtitle = "Sağa kaydırınca 4. sayfa olarak AMOLED Pomodoro zamanlayıcısını açar",
+                    title = strings.pomodoroTitle,
+                    subtitle = strings.pomodoroSubtitle,
                     checked = settings.showPomodoroPage,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -681,8 +690,8 @@ fun StandBySettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Hızlı Ekran Jestleri",
-                    subtitle = "Yukarı/aşağı kaydırarak anlık parlaklık ayarı ve Oto-AOD'da çift dokunmayla çıkış",
+                    title = strings.gesturesTitle,
+                    subtitle = strings.gesturesSubtitle,
                     checked = settings.gesturesEnabled,
                     accent = accent,
                     onCheckedChange = { enabled ->
@@ -780,6 +789,7 @@ private fun SilkHueSpectrumBar(
     onHueChanged: (Float) -> Unit,
     onHueFinished: (Float) -> Unit
 ) {
+    val strings = LocalStrings.current
     val spectrumColors = remember {
         List(13) { idx -> AmoledColorSpectrum.colorFromHue(idx * 30f) }
     }
@@ -789,7 +799,7 @@ private fun SilkHueSpectrumBar(
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = "Özel Renk Spektrumu (Dokun veya Kaydır)",
+            text = strings.colorSpectrumHint,
             color = TextSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium

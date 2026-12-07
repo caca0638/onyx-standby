@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.standby.amoled.data.StandBySettings
+import com.standby.amoled.i18n.AppStringsProvider
+import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.media.MediaPlaybackUiState
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
@@ -87,8 +89,6 @@ import com.standby.amoled.ui.theme.TextPrimary
 import com.standby.amoled.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @Immutable
 data class StandByPalette(
@@ -166,12 +166,6 @@ fun rememberStandByPalette(
     )
 }
 
-private val turkishLocale: Locale = Locale.forLanguageTag("tr-TR")
-private val dateFormatterTr: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMMM EEEE", turkishLocale)
-private val shortDateFormatterTr: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("EEE, d MMM", turkishLocale)
-
 @Composable
 fun BatteryPill(
     battery: BatteryState,
@@ -179,6 +173,7 @@ fun BatteryPill(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
+    val strings = LocalStrings.current
     val ringColor = when {
         palette.isNight -> NightRedPrimary
         battery.isCharging -> palette.chargingColor
@@ -187,9 +182,9 @@ fun BatteryPill(
     }
 
     val statusText = when {
-        battery.isFull && battery.chargeSource != ChargeSource.NONE -> "Tam Dolu"
-        battery.isCharging -> battery.chargeSource.labelTr
-        else -> "Pilde"
+        battery.isFull && battery.chargeSource != ChargeSource.NONE -> strings.batteryFull
+        battery.isCharging -> strings.chargeSourceLabel(battery.chargeSource)
+        else -> strings.batteryOnBattery
     }
 
     Surface(
@@ -275,6 +270,7 @@ fun DigitalClockBlock(
     centered: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     val now = clockState.value
     val hour = if (settings.use24Hour) {
         now.hour
@@ -285,10 +281,11 @@ fun DigitalClockBlock(
     val hourStr = hour.toString().padStart(2, '0')
     val minStr = now.minute.toString().padStart(2, '0')
     val secStr = now.second.toString().padStart(2, '0')
-    val amPm = if (!settings.use24Hour) (if (now.hour < 12) "ÖÖ" else "ÖS") else null
+    val amPm = if (!settings.use24Hour) (if (now.hour < 12) strings.amLabel else strings.pmLabel) else null
 
-    val dateTextUpper = remember(now.toLocalDate()) {
-        now.format(dateFormatterTr).uppercase(turkishLocale)
+    val dateTextUpper = remember(now.toLocalDate(), strings.language) {
+        val formatter = AppStringsProvider.fullDateFormatter(strings.language)
+        now.format(formatter).uppercase(strings.language.locale)
     }
 
     Column(
@@ -397,10 +394,12 @@ private fun CompactDateText(
     clockState: State<LocalDateTime>,
     color: Color
 ) {
+    val strings = LocalStrings.current
     val date = clockState.value.toLocalDate()
-    val compactDate = remember(date) {
-        date.format(shortDateFormatterTr).replaceFirstChar { ch ->
-            if (ch.isLowerCase()) ch.titlecase(turkishLocale) else ch.toString()
+    val compactDate = remember(date, strings.language) {
+        val formatter = AppStringsProvider.shortDateFormatter(strings.language)
+        date.format(formatter).replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(strings.language.locale) else ch.toString()
         }
     }
     Text(
@@ -426,6 +425,7 @@ fun MusicControlCard(
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(28.dp),
@@ -449,7 +449,7 @@ fun MusicControlCard(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Müzik Kontrolünü Aç",
+                        text = strings.musicPermissionTitle,
                         color = palette.primaryText,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -457,7 +457,7 @@ fun MusicControlCard(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Spotify ve YouTube Music parça bilgilerini görmek için bildirim erişimine izin ver.",
+                        text = strings.musicPermissionBody,
                         color = palette.secondaryText,
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
@@ -473,7 +473,7 @@ fun MusicControlCard(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(
-                            text = "İzni Aç",
+                            text = strings.grantPermission,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -504,14 +504,14 @@ fun MusicControlCard(
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Müzik Bekleniyor",
+                        text = strings.musicWaitingTitle,
                         color = palette.primaryText,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Spotify, YouTube Music veya başka bir oynatıcıdan şarkı başlattığında burada görünür.",
+                        text = strings.musicWaitingBody,
                         color = palette.secondaryText,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
@@ -545,8 +545,8 @@ fun MusicControlCard(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             if (media.appName.isNotBlank()) {
-                                val appNameUpper = remember(media.appName) {
-                                    media.appName.uppercase(turkishLocale)
+                                val appNameUpper = remember(media.appName, strings.language) {
+                                    media.appName.uppercase(strings.language.locale)
                                 }
                                 Text(
                                     text = appNameUpper,
@@ -559,7 +559,7 @@ fun MusicControlCard(
                                 )
                             }
                             Text(
-                                text = media.title,
+                                text = media.title.ifBlank { strings.unknownTrack },
                                 color = palette.primaryText,
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,
@@ -646,9 +646,10 @@ fun AlbumArtworkBox(
         contentAlignment = Alignment.Center
     ) {
         if (imageBitmap != null) {
+            val strings = LocalStrings.current
             Image(
                 bitmap = imageBitmap,
-                contentDescription = "Albüm kapağı",
+                contentDescription = strings.albumArtDesc,
                 contentScale = ContentScale.Crop,
                 colorFilter = nightColorFilter,
                 modifier = Modifier.fillMaxSize()
@@ -747,6 +748,7 @@ fun MediaTransportRow(
     playButtonSize: Dp = 56.dp,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -758,7 +760,7 @@ fun MediaTransportRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipPrevious,
-                contentDescription = "Önceki parça",
+                contentDescription = strings.prevTrackDesc,
                 tint = palette.primaryText,
                 modifier = Modifier.size(34.dp)
             )
@@ -778,7 +780,7 @@ fun MediaTransportRow(
         ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isPlaying) "Duraklat" else "Oynat",
+                contentDescription = if (isPlaying) strings.pauseDesc else strings.playDesc,
                 tint = AmoledBlack,
                 modifier = Modifier.size(playButtonSize * 0.56f)
             )
@@ -790,7 +792,7 @@ fun MediaTransportRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
-                contentDescription = "Sonraki parça",
+                contentDescription = strings.nextTrackDesc,
                 tint = palette.primaryText,
                 modifier = Modifier.size(34.dp)
             )
@@ -941,8 +943,9 @@ fun MusicSpotlightPage(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (media.appName.isNotBlank()) {
-                        val appNameUpper = remember(media.appName) {
-                            media.appName.uppercase(turkishLocale)
+                        val strings = LocalStrings.current
+                        val appNameUpper = remember(media.appName, strings.language) {
+                            media.appName.uppercase(strings.language.locale)
                         }
                         Text(
                             text = appNameUpper,
