@@ -172,7 +172,11 @@ class StandByAutoTriggerService : Service() {
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
 
         ensureNotificationChannel()
-        startForegroundInternal()
+        if (!startForegroundInternal()) {
+            isServiceRunning = false
+            stopSelf()
+            return
+        }
         registerScreenReceiver()
         isServiceRunning = true
     }
@@ -184,7 +188,11 @@ class StandByAutoTriggerService : Service() {
             return START_NOT_STICKY
         }
         if (!isServiceRunning) {
-            startForegroundInternal()
+            if (!startForegroundInternal()) {
+                isServiceRunning = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
             isServiceRunning = true
         }
         registerScreenReceiver()
@@ -204,17 +212,19 @@ class StandByAutoTriggerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun startForegroundInternal() {
+    private fun startForegroundInternal(): Boolean {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.isSuccess
     }
 
     private fun registerScreenReceiver() {

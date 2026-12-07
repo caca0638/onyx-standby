@@ -1,7 +1,30 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun signingProp(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(name)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFilePath = signingProp("RELEASE_STORE_FILE")
+val releaseStorePassword = signingProp("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = signingProp("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = signingProp("RELEASE_KEY_PASSWORD")
+val hasCustomReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    file(releaseStoreFilePath).isFile
 
 android {
     namespace = "com.standby.amoled"
@@ -15,6 +38,17 @@ android {
         versionName = "2.1.1"
     }
 
+    signingConfigs {
+        if (hasCustomReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -23,8 +57,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign release with debug keystore so user can sideload release APK directly if desired
-            signingConfig = signingConfigs.getByName("debug")
+            // Uses private release keystore when configured via local.properties/env vars;
+            // falls back to debug keystore so fresh GitHub clones build out-of-the-box.
+            signingConfig = if (hasCustomReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

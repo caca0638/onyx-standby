@@ -28,8 +28,8 @@ import com.standby.amoled.ui.theme.AMOLEDStandByTheme
 
 /**
  * Android Screen Saver (DreamService) entry point.
- * Automatically activates when the Samsung S25 FE is charging and the screen times out
- * once selected under Settings -> Display -> Screen saver -> AMOLED StandBy.
+ * Automatically activates while charging when selected under
+ * Settings -> Display -> Screen saver -> AMOLED StandBy on any Android 8.0+ device.
  */
 class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
 
@@ -94,6 +94,9 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
                         },
                         onBrightnessChanged = { level ->
                             applyWindowBrightness(level)
+                        },
+                        onRequestUnlock = { _ ->
+                            finish()
                         }
                     )
                 }

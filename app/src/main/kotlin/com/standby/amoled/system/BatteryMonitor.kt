@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -85,7 +86,12 @@ object BatteryMonitor {
         }
 
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val initialIntent = appContext.registerReceiver(receiver, filter)
+        val initialIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.registerReceiver(receiver, filter)
+        }
         trySend(parse(initialIntent))
 
         awaitClose {

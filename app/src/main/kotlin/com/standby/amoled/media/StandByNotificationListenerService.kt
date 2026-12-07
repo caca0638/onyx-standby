@@ -124,7 +124,10 @@ class StandByNotificationListenerService : NotificationListenerService() {
             val existing = latestIconByPackage[pkg]
             if (existing == null || sbn.postTime >= existing.first) {
                 val icon = notification.smallIcon
-                val iconKeyPart = if (icon != null && icon.type == Icon.TYPE_RESOURCE) {
+                val iconKeyPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    icon != null &&
+                    icon.type == Icon.TYPE_RESOURCE
+                ) {
                     runCatching { icon.resId }.getOrDefault(0)
                 } else {
                     icon?.hashCode() ?: 0
@@ -210,10 +213,14 @@ class StandByNotificationListenerService : NotificationListenerService() {
         if (pi != null) {
             val sent = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val mode = if (Build.VERSION.SDK_INT >= 36) {
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    }
                     val options = ActivityOptions.makeBasic()
-                        .setPendingIntentBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                        )
+                        .setPendingIntentBackgroundActivityStartMode(mode)
                     pi.send(context, 0, null, null, null, null, options.toBundle())
                 } else {
                     pi.send()
