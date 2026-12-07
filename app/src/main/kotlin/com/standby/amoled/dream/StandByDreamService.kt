@@ -30,7 +30,7 @@ import com.standby.amoled.ui.theme.AMOLEDStandByTheme
 /**
  * Android Screen Saver (DreamService) entry point.
  * Automatically activates while charging when selected under
- * Settings -> Display -> Screen saver -> AMOLED StandBy on any Android 8.0+ device.
+ * Settings -> Display -> Screen saver -> Onyx StandBy on any Android 8.0+ device.
  */
 class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
 

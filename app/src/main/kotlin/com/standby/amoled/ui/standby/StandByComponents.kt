@@ -287,7 +287,7 @@ fun BatteryPill(
             }
 
             Text(
-                text = "%${battery.levelPercent}",
+                text = strings.formatPercent(battery.levelPercent),
                 color = palette.primaryText,
                 fontSize = if (compact) 14.sp else 16.sp,
                 fontWeight = FontWeight.Bold,

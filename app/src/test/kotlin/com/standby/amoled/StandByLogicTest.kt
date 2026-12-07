@@ -5,6 +5,9 @@ import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.AppLanguage
 import com.standby.amoled.i18n.AppStringsProvider
+import com.standby.amoled.i18n.StringsEn
+import com.standby.amoled.i18n.StringsEs
+import com.standby.amoled.i18n.StringsTr
 import com.standby.amoled.media.MediaPlaybackUiState
 import com.standby.amoled.media.NotificationBadgeAggregator
 import com.standby.amoled.media.NotificationBadgeCandidate
@@ -579,6 +582,10 @@ class StandByLogicTest {
                 assertTrue(s.backgroundLabel(bg).isNotBlank())
             }
         }
+
+        assertEquals("94%", StringsEn.formatPercent(94))
+        assertEquals("94%", StringsEs.formatPercent(94))
+        assertEquals("%94", StringsTr.formatPercent(94))
 
         // Locale-aware alarm formatting across EN, TR, ES
         val zone = ZoneId.of("Europe/Istanbul")

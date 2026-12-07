@@ -1,12 +1,12 @@
 # Onyx StandBy
 
-> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.35 MB** release APK, and **zero `INTERNET` permission**.
+> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.36 MB** release APK, and **zero `INTERNET` permission**.
 
 ---
 
 ## Download & Install on Android (No PC Required)
 
-1. On your Android phone, open **[Latest GitHub Release](https://github.com/caca0638/amoled-standby/releases/latest)** and tap **`OnyxStandBy-v*.apk`** to download and install directly.
+1. On your Android phone, open **[Latest GitHub Release](https://github.com/caca0638/onyx-standby/releases/latest)** and tap **`OnyxStandBy-v*.apk`** to download and install directly.
 2. *(Optional)* Verify integrity against the attached **`SHA256SUMS.txt`**, or track automatic updates with **[Obtainium](https://github.com/ImranR98/Obtainium)** by adding this repository URL.
 3. **Android 13–16 Note ("Restricted Settings"):** When installing an APK from a browser (outside Play Store), Android initially locks **Notification Access** for security. To unlock it in 5 seconds:
    - Open **Phone Settings → Apps → Onyx StandBy**
@@ -68,7 +68,7 @@
 - **Smart Refresh Rate Cap:** Prefers the lowest smooth refresh mode (`>= 58 Hz`, i.e., `60 Hz` on `120 Hz` / LTPO displays) for smooth swipes with minimal display power.
 - **Silent Recents-Free System Utility:** Excluded from Android Recents (`excludeFromRecents`) so closing StandBy never leaves an extra background card to swipe away while Auto-AOD continues running quietly in the background.
 - **Zero Continuous Background Sensors:** `0` sensors registered while idle; only opens a brief timeout-bounded window after `ACTION_SCREEN_OFF` with ~0.35–1.35s early exit. All `WakeLock`s carry finite timeouts.
-- **Ultra-Lightweight APK:** R8 minification + resource shrinking produces a **~1.31 MB** release APK with zero heavy third-party libraries.
+- **Ultra-Lightweight APK:** R8 minification + resource shrinking produces a **~1.36 MB** release APK with zero heavy third-party libraries.
 
 ---
 

@@ -53,7 +53,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Listens for screen-off events to briefly sample orientation sensors and launch dimmed AMOLED StandBy mode when the phone is placed sideways." />
+                android:value="Listens for screen-off events to briefly sample orientation sensors and launch dimmed Onyx StandBy mode when the phone is placed sideways." />
         </service>
 
         <receiver

@@ -672,7 +672,7 @@ fun StandBySettingsOverlay(
                                                     fontWeight = FontWeight.Medium
                                                 )
                                                 Text(
-                                                    text = "${brightnessPercent(localPhotoScrim, PHOTO_SCRIM_MIN, PHOTO_SCRIM_MAX)}%",
+                                                    text = strings.formatPercent(brightnessPercent(localPhotoScrim, PHOTO_SCRIM_MIN, PHOTO_SCRIM_MAX)),
                                                     color = accent,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold
@@ -753,7 +753,7 @@ fun StandBySettingsOverlay(
                                 )
                             }
                             Text(
-                                text = "${brightnessPercent(localBrightness, STANDBY_BRIGHTNESS_MIN, STANDBY_BRIGHTNESS_MAX)}%",
+                                text = strings.formatPercent(brightnessPercent(localBrightness, STANDBY_BRIGHTNESS_MIN, STANDBY_BRIGHTNESS_MAX)),
                                 color = accent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
@@ -986,7 +986,7 @@ fun StandBySettingsOverlay(
                                 )
                             }
                             Text(
-                                text = "${brightnessPercent(localAodBrightness, AOD_BRIGHTNESS_MIN, AOD_BRIGHTNESS_MAX)}%",
+                                text = strings.formatPercent(brightnessPercent(localAodBrightness, AOD_BRIGHTNESS_MIN, AOD_BRIGHTNESS_MAX)),
                                 color = accent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold

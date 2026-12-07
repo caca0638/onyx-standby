@@ -753,7 +753,7 @@ fun StandByScreen(
 
         // Transient feedback pill: TopCenter on Split page (empty gap between clock & music), TopStart elsewhere
         val topStartPillText = when {
-            brightnessHudPercent != null -> "${strings.brightnessLabel} ${brightnessHudPercent ?: 0}%"
+            brightnessHudPercent != null -> "${strings.brightnessLabel} ${strings.formatPercent(brightnessHudPercent ?: 0)}"
             styleToastLabel != null -> styleToastLabel
             else -> null
         }

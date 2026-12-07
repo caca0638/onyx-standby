@@ -31,7 +31,7 @@ import com.standby.amoled.i18n.AppStringsProvider
  * Lightweight background listener that stays idle until ACTION_SCREEN_OFF fires.
  * When the screen turns off, it briefly checks the gravity/accelerometer and proximity sensors:
  * if the phone is laid sideways (and not in a pocket or face down), it wakes the display
- * into AMOLED StandBy's dimmed Always-On-Display mode.
+ * into Onyx StandBy's dimmed Always-On-Display mode.
  */
 class StandByAutoTriggerService : Service() {
 

@@ -281,6 +281,9 @@ data class StandByStrings(
 
     fun notificationCountText(count: Int): String =
         if (count == 1) "1 $notificationCountSingular" else "$count $notificationCountPlural"
+
+    fun formatPercent(value: Int): String =
+        if (language == AppLanguage.TR) "%$value" else "$value%"
 }
 
 object AppStringsProvider {

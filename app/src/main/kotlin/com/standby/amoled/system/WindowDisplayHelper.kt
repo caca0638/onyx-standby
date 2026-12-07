@@ -8,7 +8,7 @@ import android.view.Window
 import kotlin.math.abs
 
 /**
- * Window display tuning for AMOLED StandBy / AOD:
+ * Window display tuning for Onyx StandBy / AOD:
  * caps refresh rate to the lowest supported mode (<= 60 Hz when available)
  * and avoids redundant WindowManager attribute updates.
  */

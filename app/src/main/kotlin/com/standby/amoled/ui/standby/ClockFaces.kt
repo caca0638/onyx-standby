@@ -1814,7 +1814,7 @@ fun WhisperMinimalStatusStrip(
                 )
             }
             Text(
-                text = "%${battery.levelPercent}",
+                text = strings.formatPercent(battery.levelPercent),
                 color = batteryColor,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
