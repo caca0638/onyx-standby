@@ -219,6 +219,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
         isActivityResumed = true
         sessionResumedElapsedMs = SystemClock.elapsedRealtime()
         autoCloseConditionSinceMs = 0L

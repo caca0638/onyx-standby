@@ -1,11 +1,16 @@
 package com.standby.amoled.system
 
+import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.ContextCompat
+import com.standby.amoled.R
 import com.standby.amoled.media.StandByNotificationListenerService
 
 object SystemSettingsHelper {
@@ -84,6 +89,42 @@ object SystemSettingsHelper {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             runCatching { context.startActivity(fallback) }
+        }
+    }
+
+    fun canRequestAddQuickSettingsTile(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    /**
+     * Prompts the system's native Android 13+ "Add Quick Settings Tile" dialog.
+     * Gracefully no-ops on older Android versions or OEMs that disallow tile requests.
+     */
+    fun requestAddQuickSettingsTile(context: Context, onResult: (Boolean) -> Unit = {}) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            onResult(false)
+            return
+        }
+        runCatching {
+            val statusBarManager = context.getSystemService(StatusBarManager::class.java)
+                ?: run {
+                    onResult(false)
+                    return
+                }
+            val component = ComponentName(context.applicationContext, StandByTileService::class.java)
+            val label = context.getString(R.string.qs_tile_label)
+            val icon = Icon.createWithResource(context, R.drawable.ic_stat_standby)
+            statusBarManager.requestAddTileService(
+                component,
+                label,
+                icon,
+                ContextCompat.getMainExecutor(context)
+            ) { resultCode ->
+                val added = resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                    resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+                onResult(added)
+            }
+        }.onFailure {
+            onResult(false)
         }
     }
 }

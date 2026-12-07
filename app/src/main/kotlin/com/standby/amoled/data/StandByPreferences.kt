@@ -41,11 +41,12 @@ data class StandBySettings(
     val customAccentArgb: Int? = null,
     val clockStyle: ClockStyle = ClockStyle.BOLD_DIGITAL,
     val nightMode: Boolean = false,
+    val autoNightScheduleEnabled: Boolean = false,
     val use24Hour: Boolean = true,
     val showSeconds: Boolean = false,
     val burnInProtection: Boolean = true,
     val brightnessLevel: Float = 0.7f, // 0.05f..1.0f normal StandBy brightness
-    val defaultPage: Int = 0,
+    val defaultPage: Int = 1, // Giant Clock default for clean first impression
     val autoAodEnabled: Boolean = true,
     val autoAodChargingOnly: Boolean = false,
     val lowBatteryGuardEnabled: Boolean = true,
@@ -75,11 +76,12 @@ class StandByPreferences(context: Context) {
             customAccentArgb = if (rawCustomArgb != 0) rawCustomArgb else null,
             clockStyle = ClockStyle.fromId(prefs.getString(KEY_CLOCK_STYLE, ClockStyle.BOLD_DIGITAL.id)),
             nightMode = prefs.getBoolean(KEY_NIGHT_MODE, false),
+            autoNightScheduleEnabled = prefs.getBoolean(KEY_AUTO_NIGHT_SCHEDULE, false),
             use24Hour = prefs.getBoolean(KEY_USE_24H, true),
             showSeconds = prefs.getBoolean(KEY_SHOW_SECONDS, false),
             burnInProtection = prefs.getBoolean(KEY_BURN_IN, true),
             brightnessLevel = prefs.getFloat(KEY_BRIGHTNESS, 0.7f).coerceIn(0.05f, 1.0f),
-            defaultPage = prefs.getInt(KEY_DEFAULT_PAGE, 0).coerceIn(0, 3),
+            defaultPage = prefs.getInt(KEY_DEFAULT_PAGE, 1).coerceIn(0, 3),
             autoAodEnabled = prefs.getBoolean(KEY_AUTO_AOD_ENABLED, true),
             autoAodChargingOnly = prefs.getBoolean(KEY_AUTO_AOD_CHARGING_ONLY, false),
             lowBatteryGuardEnabled = prefs.getBoolean(KEY_LOW_BATTERY_GUARD, true),
@@ -104,6 +106,7 @@ class StandByPreferences(context: Context) {
             putInt(KEY_CUSTOM_ACCENT_ARGB, updated.customAccentArgb ?: 0)
             putString(KEY_CLOCK_STYLE, updated.clockStyle.id)
             putBoolean(KEY_NIGHT_MODE, updated.nightMode)
+            putBoolean(KEY_AUTO_NIGHT_SCHEDULE, updated.autoNightScheduleEnabled)
             putBoolean(KEY_USE_24H, updated.use24Hour)
             putBoolean(KEY_SHOW_SECONDS, updated.showSeconds)
             putBoolean(KEY_BURN_IN, updated.burnInProtection)
@@ -133,6 +136,7 @@ class StandByPreferences(context: Context) {
         private const val KEY_CUSTOM_ACCENT_ARGB = "custom_accent_argb"
         private const val KEY_CLOCK_STYLE = "clock_style"
         private const val KEY_NIGHT_MODE = "night_mode"
+        private const val KEY_AUTO_NIGHT_SCHEDULE = "auto_night_schedule"
         private const val KEY_USE_24H = "use_24h"
         private const val KEY_SHOW_SECONDS = "show_seconds"
         private const val KEY_BURN_IN = "burn_in"

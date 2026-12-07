@@ -91,6 +91,7 @@ import com.standby.amoled.ui.theme.AmoledBlack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalDateTime
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -144,6 +145,22 @@ fun StandByScreen(
     var selectedBadgePkg by remember { mutableStateOf<String?>(null) }
     var keyguardLockedForSheet by remember { mutableStateOf(false) }
     var pomodoroState by remember { mutableStateOf(PomodoroState()) }
+    var isScheduledNightNow by remember {
+        mutableStateOf(ClockTicker.isWithinNightSchedule(LocalDateTime.now().hour))
+    }
+    var nightModeOverride by remember { mutableStateOf<Boolean?>(null) }
+    var quickTileAdded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isScheduledNightNow, settings.autoNightScheduleEnabled, settings.nightMode) {
+        nightModeOverride = null
+    }
+
+    val effectiveNightMode = ClockTicker.resolveEffectiveNightMode(
+        manualNightMode = settings.nightMode,
+        autoScheduleEnabled = settings.autoNightScheduleEnabled,
+        isScheduledNightNow = isScheduledNightNow,
+        manualOverride = nightModeOverride
+    )
 
     val selectedBadgeItem = remember(badgeState.items, selectedBadgePkg) {
         selectedBadgePkg?.let { pkg -> badgeState.items.firstOrNull { it.packageName == pkg } }
@@ -204,7 +221,8 @@ fun StandByScreen(
     val palette = rememberStandByPalette(
         settings = settings,
         isAodDimmed = isAodDimmed,
-        accentOverride = previewAccentOverride
+        accentOverride = previewAccentOverride,
+        isNightActive = effectiveNightMode
     )
 
     val aodContentAlphaState = animateFloatAsState(
@@ -213,18 +231,18 @@ fun StandByScreen(
         label = "aodContentAlpha"
     )
 
-    // Keep brightness synchronized with settings, Night Mode, AOD Dim Mode, and live slider/gesture preview
+    // Keep brightness synchronized with settings, Night Mode 2.0 (9% ceiling), AOD Dim Mode, and live slider/gesture preview
     LaunchedEffect(
         settings.brightnessLevel,
         settings.aodBrightnessLevel,
-        settings.nightMode,
+        effectiveNightMode,
         isAodDimmed,
         previewBrightnessOverride
     ) {
         val target = previewBrightnessOverride ?: when {
-            isAodDimmed && settings.nightMode -> minOf(settings.aodBrightnessLevel, 0.05f)
+            isAodDimmed && effectiveNightMode -> minOf(settings.aodBrightnessLevel, 0.05f)
             isAodDimmed -> settings.aodBrightnessLevel
-            settings.nightMode -> minOf(settings.brightnessLevel, 0.14f)
+            effectiveNightMode -> minOf(settings.brightnessLevel, 0.09f)
             else -> settings.brightnessLevel
         }
         onBrightnessChanged(target)
@@ -245,7 +263,12 @@ fun StandByScreen(
                     preferences.reload()
                     mediaMonitor.refresh()
                     NotificationBadgeStore.setUiVisible(true)
-                    clockState.value = LocalDateTime.now()
+                    val nowTime = LocalDateTime.now()
+                    clockState.value = nowTime
+                    val scheduled = ClockTicker.isWithinNightSchedule(nowTime.hour)
+                    if (scheduled != isScheduledNightNow) {
+                        isScheduledNightNow = scheduled
+                    }
                     hasOverlayAccess = SystemSettingsHelper.canDrawOverlays(context)
                     isBatteryUnrestricted = SystemSettingsHelper.isIgnoringBatteryOptimizations(context)
                 }
@@ -269,7 +292,12 @@ fun StandByScreen(
     LaunchedEffect(showSecondsEffectively, isLifecycleResumed) {
         if (!isLifecycleResumed) return@LaunchedEffect
         while (true) {
-            clockState.value = LocalDateTime.now()
+            val nowTime = LocalDateTime.now()
+            clockState.value = nowTime
+            val scheduled = ClockTicker.isWithinNightSchedule(nowTime.hour)
+            if (scheduled != isScheduledNightNow) {
+                isScheduledNightNow = scheduled
+            }
             val delayMs = ClockTicker.nextTickDelayMs(
                 epochMs = System.currentTimeMillis(),
                 tickEverySecond = showSecondsEffectively
@@ -399,11 +427,16 @@ fun StandByScreen(
             }
             .pointerInput(settings.gesturesEnabled) {
                 if (!settings.gesturesEnabled) return@pointerInput
+                val deadzonePx = 16.dp.toPx()
                 var adjustingAod = false
                 var dragBrightness = 0.5f
+                var accumulatedDragPx = 0f
+                var dragActivated = false
                 detectVerticalDragGestures(
                     onDragStart = {
                         if (latestShowSettings) return@detectVerticalDragGestures
+                        accumulatedDragPx = 0f
+                        dragActivated = false
                         adjustingAod = latestIsAodDimmed
                         dragBrightness = if (adjustingAod) {
                             latestSettings.aodBrightnessLevel
@@ -413,6 +446,13 @@ fun StandByScreen(
                     },
                     onVerticalDrag = { _, dragAmount ->
                         if (latestShowSettings) return@detectVerticalDragGestures
+                        if (!dragActivated) {
+                            accumulatedDragPx += dragAmount
+                            if (abs(accumulatedDragPx) < deadzonePx) {
+                                return@detectVerticalDragGestures
+                            }
+                            dragActivated = true
+                        }
                         val minB = if (adjustingAod) 0.015f else 0.05f
                         val maxB = if (adjustingAod) 0.35f else 1.0f
                         val sensitivityPx = (size.height.toFloat() * 0.72f).coerceAtLeast(240f)
@@ -423,7 +463,10 @@ fun StandByScreen(
                         brightnessHudTrigger++
                     },
                     onDragEnd = {
-                        if (latestShowSettings) return@detectVerticalDragGestures
+                        if (latestShowSettings || !dragActivated) {
+                            previewBrightnessOverride = null
+                            return@detectVerticalDragGestures
+                        }
                         val finalValue = dragBrightness
                         previewBrightnessOverride = null
                         if (adjustingAod) {
@@ -433,6 +476,8 @@ fun StandByScreen(
                         }
                     },
                     onDragCancel = {
+                        dragActivated = false
+                        accumulatedDragPx = 0f
                         previewBrightnessOverride = null
                         brightnessHudPercent = null
                     }
@@ -623,14 +668,18 @@ fun StandByScreen(
 
                     IconButton(
                         onClick = {
-                            preferences.update { it.copy(nightMode = !it.nightMode) }
+                            if (settings.autoNightScheduleEnabled) {
+                                nightModeOverride = !effectiveNightMode
+                            } else {
+                                preferences.update { it.copy(nightMode = !it.nightMode) }
+                            }
                             hudTrigger++
                         }
                     ) {
                         Icon(
-                            imageVector = if (settings.nightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            imageVector = if (effectiveNightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                             contentDescription = strings.nightModeDesc,
-                            tint = if (settings.nightMode) palette.accent else palette.primaryText
+                            tint = if (effectiveNightMode) palette.accent else palette.primaryText
                         )
                     }
 
@@ -735,6 +784,9 @@ fun StandByScreen(
                 isBatteryUnrestricted = isBatteryUnrestricted,
                 isDreamMode = isDreamMode,
                 isAodSession = isAodSession,
+                isNightActive = effectiveNightMode,
+                canAddQuickSettingsTile = SystemSettingsHelper.canRequestAddQuickSettingsTile(),
+                quickTileAdded = quickTileAdded,
                 onUpdateSettings = { transform ->
                     val beforeAutoAod = settings.autoAodEnabled
                     val beforeAutoClose = settings.autoCloseOnPortrait
@@ -763,6 +815,11 @@ fun StandByScreen(
                 },
                 onOpenDreamSettings = {
                     SystemSettingsHelper.openDreamSettings(context)
+                },
+                onAddQuickSettingsTile = {
+                    SystemSettingsHelper.requestAddQuickSettingsTile(context) { added ->
+                        if (added) quickTileAdded = true
+                    }
                 },
                 onPreviewBrightness = { level ->
                     previewBrightnessOverride = level
@@ -939,24 +996,37 @@ private fun SplitStandByPage(
                 }
             }
 
-            // Right Widget: Live Music Card
-            MusicControlCard(
-                media = media,
-                palette = palette,
-                isAodDimmed = isAodDimmed,
-                isActive = isPageActive,
-                artworkSize = metrics.splitArtworkDp.dp,
-                playButtonSize = metrics.splitPlayButtonDp.dp,
-                horizontalPadding = metrics.musicCardPaddingHorizontalDp.dp,
-                verticalPadding = metrics.musicCardPaddingVerticalDp.dp,
-                onPlayPause = onPlayPause,
-                onNext = onNext,
-                onPrevious = onPrevious,
-                onRequestPermission = onRequestPermission,
-                modifier = Modifier
-                    .weight(0.96f)
-                    .fillMaxHeight(0.76f)
-            )
+            // Right Widget: Live Music Card while playing, calm Minimal Monthly Calendar when idle
+            if (media.hasActiveSession) {
+                MusicControlCard(
+                    media = media,
+                    palette = palette,
+                    isAodDimmed = isAodDimmed,
+                    isActive = isPageActive,
+                    artworkSize = metrics.splitArtworkDp.dp,
+                    playButtonSize = metrics.splitPlayButtonDp.dp,
+                    horizontalPadding = metrics.musicCardPaddingHorizontalDp.dp,
+                    verticalPadding = metrics.musicCardPaddingVerticalDp.dp,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    onRequestPermission = onRequestPermission,
+                    modifier = Modifier
+                        .weight(0.96f)
+                        .fillMaxHeight(0.78f)
+                )
+            } else {
+                MinimalCalendarCard(
+                    clockState = clockState,
+                    palette = palette,
+                    isAodDimmed = isAodDimmed,
+                    hasMediaPermission = media.hasPermission,
+                    onRequestPermission = onRequestPermission,
+                    modifier = Modifier
+                        .weight(0.96f)
+                        .fillMaxHeight(0.78f)
+                )
+            }
         }
     } else {
         Column(
@@ -1007,23 +1077,36 @@ private fun SplitStandByPage(
                 }
             }
 
-            MusicControlCard(
-                media = media,
-                palette = palette,
-                isAodDimmed = isAodDimmed,
-                isActive = isPageActive,
-                artworkSize = metrics.splitArtworkDp.dp,
-                playButtonSize = metrics.splitPlayButtonDp.dp,
-                horizontalPadding = metrics.musicCardPaddingHorizontalDp.dp,
-                verticalPadding = metrics.musicCardPaddingVerticalDp.dp,
-                onPlayPause = onPlayPause,
-                onNext = onNext,
-                onPrevious = onPrevious,
-                onRequestPermission = onRequestPermission,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(250.dp)
-            )
+            if (media.hasActiveSession) {
+                MusicControlCard(
+                    media = media,
+                    palette = palette,
+                    isAodDimmed = isAodDimmed,
+                    isActive = isPageActive,
+                    artworkSize = metrics.splitArtworkDp.dp,
+                    playButtonSize = metrics.splitPlayButtonDp.dp,
+                    horizontalPadding = metrics.musicCardPaddingHorizontalDp.dp,
+                    verticalPadding = metrics.musicCardPaddingVerticalDp.dp,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    onRequestPermission = onRequestPermission,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                )
+            } else {
+                MinimalCalendarCard(
+                    clockState = clockState,
+                    palette = palette,
+                    isAodDimmed = isAodDimmed,
+                    hasMediaPermission = media.hasPermission,
+                    onRequestPermission = onRequestPermission,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                )
+            }
         }
     }
 }

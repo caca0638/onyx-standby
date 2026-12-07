@@ -1,6 +1,17 @@
 # Onyx StandBy
 
-> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.3 MB** release APK, and **zero `INTERNET` permission**.
+> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.35 MB** release APK, and **zero `INTERNET` permission**.
+
+---
+
+## Download & Install on Android (No PC Required)
+
+1. On your Android phone, open **[Latest GitHub Release](https://github.com/caca0638/amoled-standby/releases/latest)** and tap **`OnyxStandBy-v*.apk`** to download and install directly.
+2. *(Optional)* Verify integrity against the attached **`SHA256SUMS.txt`**, or track automatic updates with **[Obtainium](https://github.com/ImranR98/Obtainium)** by adding this repository URL.
+3. **Android 13–16 Note ("Restricted Settings"):** When installing an APK from a browser (outside Play Store), Android initially locks **Notification Access** for security. To unlock it in 5 seconds:
+   - Open **Phone Settings → Apps → Onyx StandBy**
+   - Tap the **⋮** menu in the top-right corner → **Allow restricted settings**
+   - Return to Onyx StandBy Settings and enable **Notification Access** for live music & badges.
 
 ---
 
@@ -31,10 +42,10 @@
   - **Hollow Outline** — pure `#000000` interior single-contour vector outline (zero overlapping strokes, ~75% fewer lit pixels).
   - **Orbital** — concentric hour & minute orbital progress rings with planet nodes and constellation ticks.
   - **Retro VFD** — mathematically exact 45° mitred hexagonal 7-segment display with 6.3° italic slant.
-- **Eye-Comfort AMOLED Color Studio:** 12 curated low-glare silk AMOLED tones + an interactive **360° custom hue spectrum bar** with live preview.
-- **4 Smooth Pages:**
-  1. **Clock + Music:** Clock/date, battery & charging ring, next alarm badge, clickable notification icons, and live media controls (Spotify, YouTube Music, Apple Music, Samsung Music, etc.).
-  2. **Giant Clock:** Frameless whisper-minimal top status strip with ~70–78% vertical clock presence.
+- **Eye-Comfort AMOLED Color Studio & Night Mode 2.0:** 12 curated low-glare silk AMOLED tones + an interactive **360° custom hue spectrum bar**, plus a deeper matte ember **Night Mode (`#C43A34`, 9% ceiling)** with an optional zero-sensor **Auto Night Schedule (`22:00 – 07:00`)** that can still be overridden anytime from the top HUD.
+- **4 Smooth Pages (Giant Clock First):**
+  1. **Clock + Smart Right Panel:** Clock/date, battery & charging ring, next alarm badge, clickable notification icons, and a pure-black **Minimal Monthly Calendar** that automatically switches to a live **Music Card** (Spotify, YouTube Music, Apple Music, Samsung Music, etc.) the moment playback starts.
+  2. **Giant Clock *(Default)*:** Frameless whisper-minimal top status strip with ~70–78% vertical clock presence.
   3. **Music Spotlight:** Album-art focused full-screen player.
   4. **Focus (Pomodoro):** `25/5`, `50/10`, `15/5` presets, drift-free `elapsedRealtime` timer, minute-aligned ticks in dimmed AOD (toggleable in Settings).
 - **Instant Multi-Language Support (`EN · TR · ES`):** Launches in English by default with a minimal segmented **EN | TR | ES** switcher on the first-launch welcome card and inside Settings — updates every screen, date format, clock face name, notification sheet, foreground service notification, and Quick Settings tile instantaneously without restarting the app.
@@ -70,7 +81,7 @@
    - **Xiaomi / Redmi / Poco (HyperOS / MIUI):** Enable *Autostart*, *Show on Lock screen*, and *Battery: No restrictions* in App Info.
    - **Google Pixel / Motorola / Nothing:** Set battery usage to *Unrestricted*.
    - **OnePlus / Oppo / Realme / Honor:** Enable *Allow background activity* and *Auto-launch* in App Info.
-3. *(Optional)* Add the **Auto-AOD** tile via your Android Quick Settings editor.
+3. *(Optional)* Add the **Auto-AOD** Quick Settings tile with one tap from **Settings → Setup & Permissions → Add Tile** (Android 13+), or via your Quick Settings panel **Edit** button on Android 8–12.
 
 ---
 
@@ -88,7 +99,13 @@ Requirements: **JDK 17**, **Android SDK 36** (`minSdk 26`, `targetSdk 36`).
 
 ### Signing with Your Own Release Keystore
 
-Add the following properties to `local.properties` (or pass them as environment variables in CI). If omitted, `assembleRelease` automatically falls back to the debug keystore so fresh clones build out-of-the-box:
+Generate a permanent private release keystore once on your machine (never commit `.jks` files to Git):
+
+```bash
+keytool -genkeypair -v -keystore onyx-release.jks -alias onyx-standby -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Add the following properties to `local.properties` for local builds (or store `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` in GitHub Repository Secrets for automated tagged releases via `.github/workflows/release.yml`). If omitted, `assembleRelease` automatically falls back to the debug keystore so fresh clones build out-of-the-box:
 
 ```properties
 RELEASE_STORE_FILE=/path/to/release.jks

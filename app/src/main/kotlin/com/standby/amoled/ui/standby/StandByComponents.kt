@@ -108,9 +108,10 @@ private val PaletteAnimSpec = tween<Color>(durationMillis = 550)
 fun rememberStandByPalette(
     settings: StandBySettings,
     isAodDimmed: Boolean = false,
-    accentOverride: Color? = null
+    accentOverride: Color? = null,
+    isNightActive: Boolean = settings.nightMode
 ): StandByPalette {
-    val isNight = settings.nightMode
+    val isNight = isNightActive
     val resolvedAccent = accentOverride ?: settings.resolvedAccentColor
 
     val basePrimary = if (isNight) NightRedPrimary else TextPrimary

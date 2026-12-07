@@ -9,9 +9,9 @@ val SurfaceCard = Color(0xFF0B0D11)
 val SurfaceCardBorder = Color(0xFF1C2029)
 val TextPrimary = Color(0xFFF2F4F8)
 val TextSecondary = Color(0xFF8A92A0)
-val NightRedPrimary = Color(0xFFE84038)
-val NightRedSecondary = Color(0xFFA62922)
-val NightRedSurface = Color(0xFF110505)
+val NightRedPrimary = Color(0xFFC43A34)
+val NightRedSecondary = Color(0xFF6E201D)
+val NightRedSurface = Color(0xFF070202)
 val ChargingGreen = Color(0xFF3CC46B)
 
 /**

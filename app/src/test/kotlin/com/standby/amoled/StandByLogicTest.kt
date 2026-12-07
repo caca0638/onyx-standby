@@ -17,6 +17,7 @@ import com.standby.amoled.system.PomodoroPhase
 import com.standby.amoled.system.PomodoroPreset
 import com.standby.amoled.system.PomodoroState
 import com.standby.amoled.system.WindowDisplayHelper
+import com.standby.amoled.ui.standby.CalendarGridBuilder
 import com.standby.amoled.ui.standby.ClockFaceGeometry
 import com.standby.amoled.ui.standby.StandByLayoutMetrics
 import com.standby.amoled.ui.theme.AccentPreset
@@ -27,6 +28,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -554,10 +557,14 @@ class StandByLogicTest {
             for (preset in AccentPreset.entries) {
                 assertTrue(s.accentLabel(preset).isNotBlank())
             }
-            val sampleDate = java.time.LocalDate.of(2026, 12, 7)
+            val sampleDate = LocalDate.of(2026, 12, 7)
             assertTrue(sampleDate.format(AppStringsProvider.fullDateFormatter(lang)).isNotBlank())
             assertTrue(sampleDate.format(AppStringsProvider.compactDateFormatter(lang)).isNotBlank())
             assertTrue(sampleDate.format(AppStringsProvider.shortDateFormatter(lang)).isNotBlank())
+            assertTrue(sampleDate.format(AppStringsProvider.monthYearFormatter(lang)).isNotBlank())
+            assertTrue(s.autoNightScheduleTitle.isNotBlank())
+            assertTrue(s.qsTileCardTitle.isNotBlank())
+            assertTrue(s.calendarEnableMusicLink.isNotBlank())
         }
 
         // Locale-aware alarm formatting across EN, TR, ES
@@ -570,5 +577,51 @@ class StandByLogicTest {
         assertTrue(enAlarm.endsWith("08:15") && enAlarm.length > 5)
         assertTrue(trAlarm.endsWith("08:15") && trAlarm.length > 5)
         assertTrue(esAlarm.endsWith("08:15") && esAlarm.length > 5)
+    }
+
+    @Test
+    fun autoNightScheduleDefaultsAndManualOverrideWorkCleanly() {
+        val defaults = StandBySettings()
+        assertEquals(1, defaults.defaultPage) // Giant Clock default
+        assertFalse(defaults.autoNightScheduleEnabled)
+
+        // Schedule window: 22:00..06:59
+        assertFalse(ClockTicker.isWithinNightSchedule(21))
+        assertTrue(ClockTicker.isWithinNightSchedule(22))
+        assertTrue(ClockTicker.isWithinNightSchedule(23))
+        assertTrue(ClockTicker.isWithinNightSchedule(0))
+        assertTrue(ClockTicker.isWithinNightSchedule(6))
+        assertFalse(ClockTicker.isWithinNightSchedule(7))
+        assertFalse(ClockTicker.isWithinNightSchedule(14))
+
+        // Disabled schedule respects manual nightMode only
+        assertFalse(ClockTicker.resolveEffectiveNightMode(false, false, true, null))
+        assertTrue(ClockTicker.resolveEffectiveNightMode(true, false, false, null))
+
+        // Enabled schedule auto-activates at night, yet honors instant HUD manual override
+        assertTrue(ClockTicker.resolveEffectiveNightMode(false, true, true, null))
+        assertFalse(ClockTicker.resolveEffectiveNightMode(false, true, true, false))
+        assertFalse(ClockTicker.resolveEffectiveNightMode(false, true, false, null))
+        assertTrue(ClockTicker.resolveEffectiveNightMode(false, true, false, true))
+    }
+
+    @Test
+    fun minimalCalendarGridRespectsFirstDayOfWeekAndLeapYears() {
+        // Dec 2026 starts on Tuesday (2026-12-01)
+        val mondayGrid = CalendarGridBuilder.build(LocalDate.of(2026, 12, 7), DayOfWeek.MONDAY)
+        assertEquals(DayOfWeek.MONDAY, mondayGrid.weekdayOrder.first())
+        assertEquals(null, mondayGrid.weeks[0][0]) // Mon blank
+        assertEquals(1, mondayGrid.weeks[0][1])    // Tue = 1
+        assertEquals(31, mondayGrid.weeks.flatten().filterNotNull().max())
+
+        val sundayGrid = CalendarGridBuilder.build(LocalDate.of(2026, 12, 7), DayOfWeek.SUNDAY)
+        assertEquals(DayOfWeek.SUNDAY, sundayGrid.weekdayOrder.first())
+        assertEquals(null, sundayGrid.weeks[0][0]) // Sun blank
+        assertEquals(null, sundayGrid.weeks[0][1]) // Mon blank
+        assertEquals(1, sundayGrid.weeks[0][2])    // Tue = 1
+
+        // Leap year February 2028 has 29 days
+        val leapGrid = CalendarGridBuilder.build(LocalDate.of(2028, 2, 15), DayOfWeek.MONDAY)
+        assertEquals(29, leapGrid.weeks.flatten().filterNotNull().size)
     }
 }
