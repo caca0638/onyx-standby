@@ -2,6 +2,7 @@ package com.standby.amoled.ui.standby
 
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -111,7 +112,8 @@ private val PhotoCompactShadow = Shadow(
     offset = Offset(0f, 3f),
     blurRadius = 14f
 )
-private val PaletteAnimSpec = tween<Color>(durationMillis = 550)
+private val PaletteWakeAnimSpec = tween<Color>(durationMillis = 550, easing = FastOutSlowInEasing)
+private val PaletteDimAnimSpec = tween<Color>(durationMillis = 2200, easing = FastOutSlowInEasing)
 
 @Composable
 fun rememberStandByPalette(
@@ -126,7 +128,8 @@ fun rememberStandByPalette(
 ): StandByPalette {
     val isNight = isNightActive
     val effectivePhotoActive = isPhotoActive && !isAodDimmed
-    val useAdaptivePhotoColor = effectivePhotoActive && settings.photoAutoColor && photoHarmony != null
+    val useAdaptivePhotoColor = isPhotoActive && settings.photoAutoColor && photoHarmony != null
+    val colorAnimSpec = if (isAodDimmed) PaletteDimAnimSpec else PaletteWakeAnimSpec
 
     val basePrimary = when {
         isNight -> NightRedPrimary
@@ -168,37 +171,37 @@ fun rememberStandByPalette(
 
     val primary by animateColorAsState(
         targetValue = if (isAodDimmed) basePrimary.copy(alpha = 0.78f) else basePrimary,
-        animationSpec = PaletteAnimSpec,
+        animationSpec = colorAnimSpec,
         label = "primary"
     )
     val secondary by animateColorAsState(
         targetValue = if (isAodDimmed) baseSecondary.copy(alpha = 0.65f) else baseSecondary,
-        animationSpec = PaletteAnimSpec,
+        animationSpec = colorAnimSpec,
         label = "secondary"
     )
     val accent by animateColorAsState(
         targetValue = if (isAodDimmed) baseAccent.copy(alpha = 0.84f) else baseAccent,
-        animationSpec = PaletteAnimSpec,
+        animationSpec = colorAnimSpec,
         label = "accent"
     )
     val cardBg by animateColorAsState(
         targetValue = baseCardBg,
-        animationSpec = PaletteAnimSpec,
+        animationSpec = colorAnimSpec,
         label = "cardBg"
     )
     val cardBorder by animateColorAsState(
         targetValue = baseCardBorder,
-        animationSpec = PaletteAnimSpec,
+        animationSpec = colorAnimSpec,
         label = "cardBorder"
     )
     val charging by animateColorAsState(
         targetValue = if (isAodDimmed) baseCharging.copy(alpha = 0.80f) else baseCharging,
-        animationSpec = PaletteAnimSpec,
+        animationSpec = colorAnimSpec,
         label = "charging"
     )
     val screenBg by animateColorAsState(
         targetValue = baseScreenBg,
-        animationSpec = PaletteAnimSpec,
+        animationSpec = colorAnimSpec,
         label = "screenBg"
     )
 

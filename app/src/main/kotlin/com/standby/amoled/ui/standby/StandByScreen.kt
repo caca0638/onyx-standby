@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -95,8 +96,10 @@ import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.NextAlarmState
 import com.standby.amoled.system.PomodoroState
 import com.standby.amoled.system.StandByAutoTriggerService
+import com.standby.amoled.system.StandByRuntimeState
 import com.standby.amoled.system.StandByTileService
 import com.standby.amoled.system.SystemSettingsHelper
+import com.standby.amoled.system.WindowDisplayHelper
 import com.standby.amoled.ui.theme.AmoledBlack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -275,15 +278,23 @@ fun StandByScreen(
 
     val photoLayerAlphaState = animateFloatAsState(
         targetValue = if (isPhotoBackgroundActive && !isAodDimmed) 1f else 0f,
-        animationSpec = tween(durationMillis = 550),
+        animationSpec = tween(
+            durationMillis = if (isAodDimmed) 2600 else 650,
+            easing = FastOutSlowInEasing
+        ),
         label = "photoLayerAlpha"
     )
 
     val aodContentAlphaState = animateFloatAsState(
         targetValue = if (isAodDimmed) 0.78f else 1f,
-        animationSpec = tween(durationMillis = 550),
+        animationSpec = tween(
+            durationMillis = if (isAodDimmed) 2200 else 500,
+            easing = FastOutSlowInEasing
+        ),
         label = "aodContentAlpha"
     )
+
+    var appliedWindowBrightness by remember { mutableStateOf<Float?>(null) }
 
     // Keep brightness synchronized with settings, Night Mode 2.0 (9% ceiling), AOD Dim Mode, and live slider/gesture preview
     LaunchedEffect(
@@ -299,6 +310,30 @@ fun StandByScreen(
             effectiveNightMode -> minOf(settings.brightnessLevel, 0.09f)
             else -> settings.brightnessLevel
         }
+        val start = appliedWindowBrightness
+        if (previewBrightnessOverride != null || start == null || abs(target - start) < 0.005f) {
+            appliedWindowBrightness = target
+            onBrightnessChanged(target)
+            return@LaunchedEffect
+        }
+
+        val (durationMs, steps) = when {
+            isAodDimmed && target < start -> 2400L to 36
+            !isAodDimmed && target > start -> 480L to 12
+            else -> 420L to 10
+        }
+        val stepDelayMs = (durationMs / steps).coerceAtLeast(16L)
+        for (step in 1..steps) {
+            val value = WindowDisplayHelper.interpolateBrightness(
+                start = start,
+                end = target,
+                fraction = step.toFloat() / steps.toFloat()
+            )
+            appliedWindowBrightness = value
+            onBrightnessChanged(value)
+            delay(stepDelayMs)
+        }
+        appliedWindowBrightness = target
         onBrightnessChanged(target)
     }
 

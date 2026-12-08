@@ -724,4 +724,33 @@ class StandByLogicTest {
         // Degenerate bounds -> safe 0 x 0
         assertEquals(0 to 0, PhotoThemeStore.computeTargetSize(0, 100, 1440))
     }
+
+    @Test
+    fun windowBrightnessInterpolationIsSmoothAndBounded() {
+        // Endpoints match exact start and end (within allowed window brightness range)
+        assertEquals(0.70f, WindowDisplayHelper.interpolateBrightness(0.70f, 0.06f, 0f), 0.0001f)
+        assertEquals(0.06f, WindowDisplayHelper.interpolateBrightness(0.70f, 0.06f, 1f), 0.0001f)
+
+        // Dimming curve is strictly decreasing and within MIN..MAX
+        var prevDim = WindowDisplayHelper.interpolateBrightness(0.70f, 0.06f, 0f)
+        for (step in 1..20) {
+            val cur = WindowDisplayHelper.interpolateBrightness(0.70f, 0.06f, step / 20f)
+            assertTrue("Dim step $step ($cur) should not exceed $prevDim", cur <= prevDim)
+            assertTrue(
+                "Dim step $step ($cur) out of bounds",
+                cur in WindowDisplayHelper.MIN_WINDOW_BRIGHTNESS..WindowDisplayHelper.MAX_WINDOW_BRIGHTNESS
+            )
+            prevDim = cur
+        }
+
+        // Waking curve is strictly increasing and clamped at MIN_WINDOW_BRIGHTNESS when below floor
+        var prevWake = WindowDisplayHelper.interpolateBrightness(0.01f, 0.70f, 0f)
+        assertEquals(WindowDisplayHelper.MIN_WINDOW_BRIGHTNESS, prevWake, 0.0001f)
+        for (step in 1..12) {
+            val cur = WindowDisplayHelper.interpolateBrightness(0.01f, 0.70f, step / 12f)
+            assertTrue("Wake step $step ($cur) should not be less than $prevWake", cur >= prevWake)
+            prevWake = cur
+        }
+        assertEquals(0.70f, prevWake, 0.0001f)
+    }
 }

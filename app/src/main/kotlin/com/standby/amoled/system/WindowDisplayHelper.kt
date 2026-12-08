@@ -73,6 +73,25 @@ object WindowDisplayHelper {
         }
     }
 
+    /**
+     * Smooth OLED-friendly brightness ramp curve.
+     * Dimming uses a gentle ease-out curve (1 - (1 - t)^2.2) so high-to-low drops feel gradual to human eyes;
+     * waking uses a smooth cubic ease-out so the screen wakes promptly without flashing.
+     */
+    internal fun interpolateBrightness(start: Float, end: Float, fraction: Float): Float {
+        val t = fraction.coerceIn(0f, 1f)
+        if (t <= 0f) return start.coerceIn(MIN_WINDOW_BRIGHTNESS, MAX_WINDOW_BRIGHTNESS)
+        if (t >= 1f) return end.coerceIn(MIN_WINDOW_BRIGHTNESS, MAX_WINDOW_BRIGHTNESS)
+        val eased = if (end < start) {
+            val inv = 1.0 - t.toDouble()
+            (1.0 - Math.pow(inv, 2.2)).toFloat()
+        } else {
+            val inv = 1f - t
+            1f - inv * inv * inv
+        }
+        return (start + (end - start) * eased).coerceIn(MIN_WINDOW_BRIGHTNESS, MAX_WINDOW_BRIGHTNESS)
+    }
+
     fun applyBrightness(window: Window, level: Float) {
         val clamped = level.coerceIn(MIN_WINDOW_BRIGHTNESS, MAX_WINDOW_BRIGHTNESS)
         val params = window.attributes
