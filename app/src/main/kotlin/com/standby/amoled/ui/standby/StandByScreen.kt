@@ -90,6 +90,8 @@ import com.standby.amoled.media.NotificationBadgeItem
 import com.standby.amoled.media.NotificationBadgeStore
 import com.standby.amoled.media.NotificationBadgesUiState
 import com.standby.amoled.system.AlarmMonitor
+import com.standby.amoled.system.AppUpdateManager
+import com.standby.amoled.system.AppUpdateUiState
 import com.standby.amoled.system.BatteryMonitor
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ClockTicker
@@ -114,6 +116,7 @@ fun StandByScreen(
     preferences: StandByPreferences,
     mediaMonitor: MediaPlaybackMonitor,
     photoStore: PhotoThemeStore? = null,
+    updateManager: AppUpdateManager? = null,
     isDreamMode: Boolean = false,
     isAodSession: Boolean = false,
     aodSessionToken: Int = 0,
@@ -135,6 +138,8 @@ fun StandByScreen(
     val settings by preferences.settings.collectAsStateWithLifecycle()
     val strings = remember(settings.language) { AppStringsProvider.forLanguage(settings.language) }
     val mediaState by mediaMonitor.state.collectAsStateWithLifecycle()
+    val updateState by (updateManager?.state ?: remember { MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle) })
+        .collectAsStateWithLifecycle()
     val photoItems by (photoStore?.items ?: remember { MutableStateFlow(emptyList()) })
         .collectAsStateWithLifecycle()
     val activePhotoFrame by (photoStore?.activeFrame ?: remember { MutableStateFlow<ActivePhotoFrame?>(null) })
@@ -208,7 +213,25 @@ fun StandByScreen(
         selectedBadgePkg?.let { pkg -> badgeState.items.firstOrNull { it.packageName == pkg } }
     }
     val showOnboarding = !settings.onboardingCompleted && !isAodSession && !isDreamMode
-    val hasActiveOverlay = showSettings || selectedBadgeItem != null || showOnboarding
+    val showUpdatePrompt = !isAodSession && !isDreamMode && !showOnboarding && when (val s = updateState) {
+        is AppUpdateUiState.Available -> s.showDialog
+        is AppUpdateUiState.Downloading -> true
+        is AppUpdateUiState.Verifying -> true
+        is AppUpdateUiState.NeedsInstallPermission -> true
+        is AppUpdateUiState.ReadyToInstall -> true
+        is AppUpdateUiState.Error -> s.showDialog
+        else -> false
+    }
+    val hasActiveOverlay = showSettings || selectedBadgeItem != null || showOnboarding || showUpdatePrompt
+
+    LaunchedEffect(updateManager, isAodSession, isDreamMode, settings.onboardingCompleted) {
+        if (updateManager != null && !isAodSession && !isDreamMode && settings.onboardingCompleted) {
+            updateManager.checkForUpdates(
+                skippedVersion = settings.skippedUpdateVersion,
+                manual = false
+            )
+        }
+    }
 
     LaunchedEffect(selectedBadgeItem) {
         if (selectedBadgeItem == null && selectedBadgePkg != null) {
@@ -994,6 +1017,26 @@ fun StandByScreen(
                 isNightActive = effectiveNightMode,
                 canAddQuickSettingsTile = SystemSettingsHelper.canRequestAddQuickSettingsTile(),
                 quickTileAdded = quickTileAdded,
+                updateState = updateState,
+                currentAppVersion = updateManager?.currentVersion.orEmpty(),
+                onCheckUpdates = if (updateManager != null) {
+                    {
+                        updateManager.checkForUpdates(
+                            skippedVersion = settings.skippedUpdateVersion,
+                            manual = true
+                        )
+                    }
+                } else {
+                    null
+                },
+                onOpenAvailableUpdate = if (updateManager != null) {
+                    { release ->
+                        showSettings = false
+                        updateManager.downloadAndInstall(release)
+                    }
+                } else {
+                    null
+                },
                 onUpdateSettings = { transform ->
                     val beforeAutoAod = settings.autoAodEnabled
                     val beforeAutoClose = settings.autoCloseOnPortrait
@@ -1087,6 +1130,27 @@ fun StandByScreen(
                 onComplete = {
                     preferences.update { it.copy(onboardingCompleted = true) }
                 }
+            )
+        }
+
+        // In-app GitHub self-updater modal (shown over normal hub when an update is ready or downloading)
+        AnimatedVisibility(
+            visible = showUpdatePrompt,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(200))
+        ) {
+            UpdatePromptOverlay(
+                state = updateState,
+                currentVersion = updateManager?.currentVersion.orEmpty(),
+                accent = palette.accent,
+                onUpdateNow = { release -> updateManager?.downloadAndInstall(release) },
+                onDismiss = { updateManager?.dismissPromptForSession() },
+                onSkipUntilNextVersion = { version ->
+                    preferences.update { it.copy(skippedUpdateVersion = version) }
+                    updateManager?.dismissPromptForSession()
+                },
+                onGrantInstallPermission = { updateManager?.openInstallPermissionSettings() },
+                onCancel = { updateManager?.cancelDownload() }
             )
         }
     }

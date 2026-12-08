@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhonelinkSetup
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ScreenLockLandscape
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -83,7 +84,9 @@ import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.PhotoWallpaperItem
 import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.LocalStrings
+import com.standby.amoled.system.AppUpdateUiState
 import com.standby.amoled.system.ClockTicker
+import com.standby.amoled.system.UpdateReleaseInfo
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.AmoledColorSpectrum
@@ -125,6 +128,10 @@ fun StandBySettingsOverlay(
     isNightActive: Boolean = settings.nightMode,
     canAddQuickSettingsTile: Boolean = false,
     quickTileAdded: Boolean = false,
+    updateState: AppUpdateUiState = AppUpdateUiState.Idle,
+    currentAppVersion: String = "",
+    onCheckUpdates: (() -> Unit)? = null,
+    onOpenAvailableUpdate: ((UpdateReleaseInfo) -> Unit)? = null,
     onUpdateSettings: ((StandBySettings) -> StandBySettings) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
@@ -1144,6 +1151,48 @@ fun StandBySettingsOverlay(
                         accent = accent,
                         onClick = onOpenDreamSettings
                     )
+
+                    if (onCheckUpdates != null) {
+                        val availableRelease = (updateState as? AppUpdateUiState.Available)?.release
+                        val versionDisplay = currentAppVersion.ifBlank { "2.4.0" }
+                        val updateSubtitle = when (updateState) {
+                            is AppUpdateUiState.Checking -> strings.updateCheckingLabel
+                            is AppUpdateUiState.UpToDate -> strings.updateUpToDateLabel
+                            is AppUpdateUiState.Error -> strings.updateErrorNetwork
+                            is AppUpdateUiState.Available -> "${strings.updateDialogTitle} (v${updateState.release.versionName})"
+                            else -> String.format(strings.updateCardSubtitleFormat, versionDisplay)
+                        }
+                        val updateBadgeText = when (updateState) {
+                            is AppUpdateUiState.Available -> String.format(
+                                strings.updateAvailableBadge,
+                                updateState.release.versionName
+                            )
+                            is AppUpdateUiState.UpToDate -> strings.updateUpToDateLabel
+                            is AppUpdateUiState.Checking -> strings.updateCheckingLabel
+                            else -> "v$versionDisplay"
+                        }
+                        val updateBadgeColor = when (updateState) {
+                            is AppUpdateUiState.Available -> AccentPreset.AMBER.color
+                            is AppUpdateUiState.UpToDate -> ChargingGreen
+                            else -> AccentPreset.ICE_BLUE.color
+                        }
+                        SetupActionCard(
+                            icon = Icons.Rounded.SystemUpdate,
+                            title = strings.updateCardTitle,
+                            subtitle = updateSubtitle,
+                            badgeText = updateBadgeText,
+                            badgeColor = updateBadgeColor,
+                            buttonText = if (availableRelease != null) strings.updateNowBtn else strings.updateCheckBtn,
+                            accent = accent,
+                            onClick = {
+                                if (availableRelease != null && onOpenAvailableUpdate != null) {
+                                    onOpenAvailableUpdate(availableRelease)
+                                } else if (updateState !is AppUpdateUiState.Checking) {
+                                    onCheckUpdates()
+                                }
+                            }
+                        )
+                    }
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),

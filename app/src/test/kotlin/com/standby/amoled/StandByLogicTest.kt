@@ -13,6 +13,7 @@ import com.standby.amoled.media.MediaPlaybackUiState
 import com.standby.amoled.media.NotificationBadgeAggregator
 import com.standby.amoled.media.NotificationBadgeCandidate
 import com.standby.amoled.system.AlarmMonitor
+import com.standby.amoled.system.AppUpdateManager
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.system.ClockTicker
@@ -752,5 +753,62 @@ class StandByLogicTest {
             prevWake = cur
         }
         assertEquals(0.70f, prevWake, 0.0001f)
+    }
+
+    @Test
+    fun appUpdateManagerParsesValidReleasesAndVerifiesVersionsAndHashes() {
+        assertTrue(AppUpdateManager.isNewerVersion("v2.4.0", "2.3.2"))
+        assertTrue(AppUpdateManager.isNewerVersion("v2.10.0", "2.9.9"))
+        assertFalse(AppUpdateManager.isNewerVersion("v2.3.2", "2.3.2"))
+        assertFalse(AppUpdateManager.isNewerVersion("v2.3.1", "2.3.2"))
+        assertTrue(AppUpdateManager.isNewerVersion("v2.4.1-hotfix", "2.4.0"))
+
+        assertTrue(AppUpdateManager.shouldAutoPrompt("2.4.0", "2.3.2", skippedVersion = ""))
+        assertFalse(AppUpdateManager.shouldAutoPrompt("2.4.0", "2.3.2", skippedVersion = "2.4.0"))
+        assertTrue(AppUpdateManager.shouldAutoPrompt("2.4.1", "2.3.2", skippedVersion = "2.4.0"))
+
+        assertTrue(AppUpdateManager.isTrustedGitHubUrl("https://github.com/caca0638/onyx-standby/releases/download/v2.4.0/OnyxStandBy-v2.4.0.apk"))
+        assertTrue(AppUpdateManager.isTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/12345"))
+        assertFalse(AppUpdateManager.isTrustedGitHubUrl("http://github.com/caca0638/onyx-standby/releases/download/v2.4.0/app.apk"))
+        assertFalse(AppUpdateManager.isTrustedGitHubUrl("https://evil.example.com/OnyxStandBy-v2.4.0.apk"))
+
+        val sampleJson = """
+            {
+              "tag_name": "v2.4.0",
+              "draft": false,
+              "prerelease": false,
+              "body": "## Onyx StandBy v2.4.0\n- In-app **GitHub** self-updater\n- Faster AOD dim",
+              "assets": [
+                {
+                  "name": "OnyxStandBy-v2.4.0.apk",
+                  "size": 1440000,
+                  "browser_download_url": "https://github.com/caca0638/onyx-standby/releases/download/v2.4.0/OnyxStandBy-v2.4.0.apk"
+                },
+                {
+                  "name": "SHA256SUMS.txt",
+                  "size": 89,
+                  "browser_download_url": "https://github.com/caca0638/onyx-standby/releases/download/v2.4.0/SHA256SUMS.txt"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = AppUpdateManager.parseReleaseJson(sampleJson)!!
+        assertEquals("v2.4.0", parsed.tagName)
+        assertEquals("2.4.0", parsed.versionName)
+        assertEquals("OnyxStandBy-v2.4.0.apk", parsed.apkFileName)
+        assertEquals(1440000L, parsed.apkSizeBytes)
+        assertTrue(parsed.releaseNotes.contains("In-app GitHub self-updater"))
+        assertEquals(
+            "https://github.com/caca0638/onyx-standby/releases/download/v2.4.0/SHA256SUMS.txt",
+            parsed.sha256SumsUrl
+        )
+
+        val draftJson = """{"tag_name":"v2.5.0","draft":true,"prerelease":false,"assets":[]}"""
+        assertEquals(null, AppUpdateManager.parseReleaseJson(draftJson))
+
+        val expectedHash = "a1b2c3d4e5f60708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+        val sumsText = "$expectedHash  OnyxStandBy-v2.4.0.apk\n"
+        assertEquals(expectedHash, AppUpdateManager.parseExpectedSha256(sumsText, "OnyxStandBy-v2.4.0.apk"))
+        assertEquals(null, AppUpdateManager.parseExpectedSha256("not_a_hash  OnyxStandBy-v2.4.0.apk", "OnyxStandBy-v2.4.0.apk"))
     }
 }

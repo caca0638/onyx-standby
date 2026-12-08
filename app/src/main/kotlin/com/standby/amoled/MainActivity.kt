@@ -29,6 +29,7 @@ import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.media.MediaPlaybackMonitor
+import com.standby.amoled.system.AppUpdateManager
 import com.standby.amoled.system.OrientationClassifier
 import com.standby.amoled.system.StandByAutoTriggerService
 import com.standby.amoled.system.StandByRuntimeState
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var preferences: StandByPreferences
     private lateinit var mediaMonitor: MediaPlaybackMonitor
     private lateinit var photoStore: PhotoThemeStore
+    private lateinit var updateManager: AppUpdateManager
     private lateinit var sensorManager: SensorManager
 
     private val photoPickerLauncher = registerForActivityResult(
@@ -190,6 +192,7 @@ class MainActivity : ComponentActivity() {
         preferences = StandByPreferences(this)
         mediaMonitor = MediaPlaybackMonitor(this)
         photoStore = PhotoThemeStore(this).apply { loadExisting() }
+        updateManager = AppUpdateManager(this).apply { cleanupOldCachedApks() }
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
         applyLaunchIntent(intent)
@@ -202,6 +205,7 @@ class MainActivity : ComponentActivity() {
                     preferences = preferences,
                     mediaMonitor = mediaMonitor,
                     photoStore = photoStore,
+                    updateManager = updateManager,
                     isDreamMode = false,
                     isAodSession = isAodSession,
                     aodSessionToken = aodSessionToken,
@@ -250,6 +254,9 @@ class MainActivity : ComponentActivity() {
         sessionResumedElapsedMs = SystemClock.elapsedRealtime()
         autoCloseConditionSinceMs = 0L
         StandByRuntimeState.markForeground(isAodSession)
+        if (::updateManager.isInitialized) {
+            updateManager.resumePendingInstallIfPermitted()
+        }
         syncPostureMonitor()
     }
 
@@ -271,6 +278,9 @@ class MainActivity : ComponentActivity() {
         }
         if (::photoStore.isInitialized) {
             photoStore.release()
+        }
+        if (::updateManager.isInitialized) {
+            updateManager.release()
         }
         super.onDestroy()
     }

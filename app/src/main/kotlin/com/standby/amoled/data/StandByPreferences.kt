@@ -78,7 +78,8 @@ data class StandBySettings(
     val showNextAlarm: Boolean = true,
     val showNotificationBadges: Boolean = true,
     val showPomodoroPage: Boolean = true,
-    val gesturesEnabled: Boolean = true
+    val gesturesEnabled: Boolean = true,
+    val skippedUpdateVersion: String = ""
 ) {
     val resolvedAccentColor: Color
         get() = customAccentArgb?.let { Color(it) } ?: accentPreset.color
@@ -134,7 +135,8 @@ class StandByPreferences(context: Context) {
             showNextAlarm = prefs.getBoolean(KEY_SHOW_NEXT_ALARM, true),
             showNotificationBadges = prefs.getBoolean(KEY_SHOW_NOTIFICATION_BADGES, true),
             showPomodoroPage = prefs.getBoolean(KEY_SHOW_POMODORO_PAGE, true),
-            gesturesEnabled = prefs.getBoolean(KEY_GESTURES_ENABLED, true)
+            gesturesEnabled = prefs.getBoolean(KEY_GESTURES_ENABLED, true),
+            skippedUpdateVersion = prefs.getString(KEY_SKIPPED_UPDATE_VERSION, "").orEmpty()
         )
     }
 
@@ -174,6 +176,7 @@ class StandByPreferences(context: Context) {
             putBoolean(KEY_SHOW_NOTIFICATION_BADGES, updated.showNotificationBadges)
             putBoolean(KEY_SHOW_POMODORO_PAGE, updated.showPomodoroPage)
             putBoolean(KEY_GESTURES_ENABLED, updated.gesturesEnabled)
+            putString(KEY_SKIPPED_UPDATE_VERSION, updated.skippedUpdateVersion)
         }
     }
 
@@ -213,6 +216,7 @@ class StandByPreferences(context: Context) {
         private const val KEY_SHOW_NOTIFICATION_BADGES = "show_notification_badges"
         private const val KEY_SHOW_POMODORO_PAGE = "show_pomodoro_page"
         private const val KEY_GESTURES_ENABLED = "gestures_enabled"
+        private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
         private val ALLOWED_PHOTO_INTERVALS = setOf(0, 5, 15, 30)
     }
 }

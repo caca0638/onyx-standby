@@ -1,16 +1,16 @@
 # Onyx StandBy
 
-> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.36 MB** release APK, and **zero `INTERNET` permission**.
+> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.4 MB** release APK, **SHA-256 verified in-app updates**, and **zero analytics or tracking**.
 
 ---
 
 ## Download & Install on Android (No PC Required)
 
 1. On your Android phone, open **[Latest GitHub Release](https://github.com/caca0638/onyx-standby/releases/latest)** and tap **`OnyxStandBy-v*.apk`** to download and install directly.
-2. *(Optional)* Verify integrity against the attached **`SHA256SUMS.txt`**, or track automatic updates with **[Obtainium](https://github.com/ImranR98/Obtainium)** by adding this repository URL.
+2. **Automatic In-App Updates:** Once installed, Onyx StandBy silently checks GitHub Releases on launch, notifies you when a new version arrives (*Update Now* / *Dismiss* / *Skip until next update*), verifies `SHA256SUMS.txt`, and installs directly inside the app — or track releases via **[Obtainium](https://github.com/ImranR98/Obtainium)**.
 3. **Android 13–16 Note ("Restricted Settings"):** When installing an APK from a browser (outside Play Store), Android initially locks **Notification Access** for security. To unlock it in 5 seconds:
-   - Open **Phone Settings → Apps → Onyx StandBy**
-   - Tap the **⋮** menu in the top-right corner → **Allow restricted settings**
+   - Open **Phone Settings → Apps → Onyx StandBy** *(on Xiaomi / POCO / Redmi MIUI 14 & HyperOS, go to **Apps → Manage apps → Onyx StandBy**)*
+   - Tap the **⋮** menu in the top-right corner → **Allow restricted settings** *(on Xiaomi / POCO / Redmi, scroll to the **bottom** of the App Info page if ⋮ is absent)*
    - Return to Onyx StandBy Settings and enable **Notification Access** for live music & badges.
 
 ---
@@ -57,6 +57,7 @@
   - Multi-signal pocket detection combining accelerometer stillness + proximity + ambient light.
   - Auto-closes and drops `FLAG_KEEP_SCREEN_ON` when held upright, placed face-down, or pocketed.
   - **15% Low-Battery Guard**, **Quick Settings Tile** (*Auto-AOD*), **Android Screen Saver (`DreamService`)**, **vertical drag brightness gesture**, and **AOD double-tap exit**.
+- **In-App Self-Updater *(SHA-256 Verified)*:** Checks GitHub Releases passively on app launch (6-hour cooldown, zero background battery), lets you **Update Now**, **Dismiss**, or **Skip until next update**, verifies the downloaded APK against `SHA256SUMS.txt`, and launches Android's installer directly with no browser needed.
 
 ---
 
@@ -68,7 +69,7 @@
 - **Smart Refresh Rate Cap:** Prefers the lowest smooth refresh mode (`>= 58 Hz`, i.e., `60 Hz` on `120 Hz` / LTPO displays) for smooth swipes with minimal display power.
 - **Silent Recents-Free System Utility:** Excluded from Android Recents (`excludeFromRecents`) so closing StandBy never leaves an extra background card to swipe away while Auto-AOD continues running quietly in the background.
 - **Zero Continuous Background Sensors:** `0` sensors registered while idle; only opens a brief timeout-bounded window after `ACTION_SCREEN_OFF` with ~0.35–1.35s early exit. All `WakeLock`s carry finite timeouts.
-- **Ultra-Lightweight APK:** R8 minification + resource shrinking produces a **~1.36 MB** release APK with zero heavy third-party libraries.
+- **Ultra-Lightweight APK:** R8 minification + resource shrinking produces a **~1.4 MB** release APK with zero heavy third-party libraries.
 
 ---
 
@@ -80,7 +81,7 @@
    - **Unrestricted battery** — prevents aggressive OEMs from killing the screen-off listener.
 2. **OEM-Specific Tips:**
    - **Samsung (One UI):** Optionally select *Settings → Display → Screen saver → Onyx StandBy*, or automate via *Modes and Routines*.
-   - **Xiaomi / Redmi / Poco (HyperOS / MIUI):** Enable *Autostart*, *Show on Lock screen*, and *Battery: No restrictions* in App Info.
+   - **Xiaomi / Redmi / Poco (HyperOS / MIUI):** Enable *Autostart*, *Show on Lock screen*, *Display pop-up windows while running in the background* (under *Other permissions*), and *Battery: No restrictions* in App Info; turn off *Raise to wake* if it wakes the normal lock screen before Auto-AOD.
    - **Google Pixel / Motorola / Nothing:** Set battery usage to *Unrestricted*.
    - **OnePlus / Oppo / Realme / Honor:** Enable *Allow background activity* and *Auto-launch* in App Info.
 3. *(Optional)* Add the **Auto-AOD** Quick Settings tile with one tap from **Settings → Setup & Permissions → Add Tile** (Android 13+), or via your Quick Settings panel **Edit** button on Android 8–12.
@@ -128,8 +129,10 @@ RELEASE_KEY_PASSWORD=your_key_password
 | `RECEIVE_BOOT_COMPLETED` | Restore Auto-AOD listener & sync Quick Settings tile after reboot |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Prevent OEM background battery killers from terminating Auto-AOD |
 | `POST_NOTIFICATIONS` | Silent ongoing notification channel required for foreground service on Android 13+ |
+| `INTERNET` | Strictly for checking, SHA-256 verifying, and downloading official GitHub Releases in-app |
+| `REQUEST_INSTALL_PACKAGES` | Launches Android's package installer directly when you tap **Update Now** |
 
-> **100% Offline & Private:** No `INTERNET` permission, no telemetry, no analytics, no data collection.
+> **Zero Telemetry & Open Source:** Internet access is used exclusively to fetch GitHub Releases for app updates — zero analytics, zero ads, and zero tracking.
 
 ---
 
