@@ -2,6 +2,7 @@ package com.standby.amoled
 
 import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.ClockStyle
+import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.AppLanguage
 import com.standby.amoled.i18n.AppStringsProvider
@@ -705,5 +706,22 @@ class StandByLogicTest {
         val darkMoody = IntArray(64) { 0xFF12161E.toInt() }
         val darkHarmony = PhotoPaletteExtractor.extractFromPixels(darkMoody)
         assertEquals(0f, darkHarmony.recommendedScrimBoost, 0.001f)
+    }
+
+    @Test
+    fun photoThemeStoreTargetSizeAndSamplingStaySafe() {
+        // 50MP Samsung landscape -> 1440 x 1080 with power-of-2 sampleSize = 4
+        assertEquals(1440 to 1080, PhotoThemeStore.computeTargetSize(8160, 6120, 1440))
+        assertEquals(4, PhotoThemeStore.calculateInSampleSize(8160, 6120, 1440))
+
+        // High-res portrait -> 1080 x 1440
+        assertEquals(1080 to 1440, PhotoThemeStore.computeTargetSize(3000, 4000, 1440))
+
+        // Already within budget -> unchanged dimensions and sampleSize = 1
+        assertEquals(1280 to 720, PhotoThemeStore.computeTargetSize(1280, 720, 1440))
+        assertEquals(1, PhotoThemeStore.calculateInSampleSize(1280, 720, 1440))
+
+        // Degenerate bounds -> safe 0 x 0
+        assertEquals(0 to 0, PhotoThemeStore.computeTargetSize(0, 100, 1440))
     }
 }

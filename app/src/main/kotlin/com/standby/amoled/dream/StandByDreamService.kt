@@ -112,6 +112,9 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
+        if (::photoStore.isInitialized) {
+            photoStore.loadExisting()
+        }
         StandByRuntimeState.markForeground(isAodSession = false)
         window?.let { WindowDisplayHelper.applyLowRefreshRate(it) }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)

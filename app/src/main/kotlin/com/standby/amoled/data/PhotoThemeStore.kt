@@ -3,9 +3,14 @@ package com.standby.amoled.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
+import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -83,7 +88,9 @@ class PhotoThemeStore(context: Context) {
                 targetUris.forEachIndexed { idx, uri ->
                     val id = "photo_${baseStamp}_$idx.jpg"
                     val outFile = File(wallpaperDir, id)
-                    val saved = runCatching { saveNormalizedWallpaper(uri, outFile) }.getOrDefault(false)
+                    val saved = runCatching { saveNormalizedWallpaper(uri, outFile) }
+                        .onFailure { Log.w(TAG, "Failed to import photo URI", it) }
+                        .getOrDefault(false)
                     if (saved) {
                         importedIds += id
                     } else {
@@ -213,24 +220,53 @@ class PhotoThemeStore(context: Context) {
     }
 
     private fun saveNormalizedWallpaper(uri: Uri, outFile: File): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decodeWithImageDecoder(uri)?.let { decoded ->
+                return compressAndRecycle(decoded, outFile)
+            }
+        }
+        return decodeWithBitmapFactory(uri, outFile)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeWithImageDecoder(uri: Uri): Bitmap? {
+        return runCatching {
+            val source = ImageDecoder.createSource(appContext.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+                val (targetW, targetH) = computeTargetSize(
+                    info.size.width,
+                    info.size.height,
+                    MAX_LONG_EDGE_PX
+                )
+                if (targetW > 0 && targetH > 0) {
+                    decoder.setTargetSize(targetW, targetH)
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "ImageDecoder failed; falling back to BitmapFactory", it)
+        }.getOrNull()
+    }
+
+    private fun decodeWithBitmapFactory(uri: Uri, outFile: File): Boolean {
         val resolver = appContext.contentResolver
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
+        val boundsStream = resolver.openInputStream(uri) ?: return false
+        boundsStream.use { stream ->
             BitmapFactory.decodeStream(stream, null, boundsOpts)
-        } ?: return false
+        }
 
         if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return false
 
-        val exifRotationDeg = runCatching {
+        val exifOrientation = runCatching {
             resolver.openInputStream(uri)?.use { stream ->
-                when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                    else -> 0f
-                }
-            } ?: 0f
-        }.getOrDefault(0f)
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = calculateInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, MAX_LONG_EDGE_PX)
@@ -240,32 +276,56 @@ class PhotoThemeStore(context: Context) {
             BitmapFactory.decodeStream(stream, null, decodeOpts)
         } ?: return false
 
-        val normalized = normalizeBitmap(decoded, exifRotationDeg, MAX_LONG_EDGE_PX)
+        val normalized = normalizeBitmap(decoded, exifOrientation, MAX_LONG_EDGE_PX)
+        return compressAndRecycle(normalized, outFile)
+    }
+
+    private fun compressAndRecycle(bitmap: Bitmap, outFile: File): Boolean {
         return try {
             FileOutputStream(outFile).use { fos ->
-                normalized.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
             }
-            true
         } finally {
-            if (normalized !== decoded) {
-                decoded.recycle()
-            }
-            normalized.recycle()
+            bitmap.recycle()
         }
     }
 
-    private fun normalizeBitmap(source: Bitmap, rotationDeg: Float, maxEdgePx: Int): Bitmap {
+    private fun normalizeBitmap(source: Bitmap, exifOrientation: Int, maxEdgePx: Int): Bitmap {
         val w = source.width
         val h = source.height
-        val longEdge = maxOf(w, h)
-        val scale = if (longEdge > maxEdgePx) maxEdgePx.toFloat() / longEdge.toFloat() else 1f
-        if (rotationDeg == 0f && scale >= 0.99f) return source
+        val (targetW, _) = computeTargetSize(w, h, maxEdgePx)
+        val scale = if (w > 0 && targetW > 0 && maxOf(w, h) > maxEdgePx) {
+            targetW.toFloat() / w.toFloat()
+        } else {
+            1f
+        }
+        val hasTransform = scale < 0.99f || exifOrientation != ExifInterface.ORIENTATION_NORMAL
+        if (!hasTransform) return source
 
         val matrix = Matrix().apply {
             if (scale < 1f) postScale(scale, scale)
-            if (rotationDeg != 0f) postRotate(rotationDeg)
+            when (exifOrientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    postRotate(90f)
+                    postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    postRotate(270f)
+                    postScale(-1f, 1f)
+                }
+            }
         }
-        return Bitmap.createBitmap(source, 0, 0, w, h, matrix, true)
+        if (matrix.isIdentity) return source
+        val transformed = Bitmap.createBitmap(source, 0, 0, w, h, matrix, true)
+        if (transformed !== source) {
+            source.recycle()
+        }
+        return transformed
     }
 
     private fun decodeSampledBitmap(file: File, maxEdgePx: Int): Bitmap? {
@@ -280,25 +340,36 @@ class PhotoThemeStore(context: Context) {
         return BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
     }
 
-    private fun calculateInSampleSize(width: Int, height: Int, maxEdgePx: Int): Int {
-        var sample = 1
-        var curW = width
-        var curH = height
-        while (maxOf(curW, curH) > maxEdgePx * 2) {
-            curW /= 2
-            curH /= 2
-            sample *= 2
-        }
-        return sample
-    }
-
     companion object {
         const val MAX_PHOTOS = 10
+        private const val TAG = "PhotoThemeStore"
         private const val MAX_LONG_EDGE_PX = 1440
         private const val THUMB_SIZE_PX = 160
         private const val JPEG_QUALITY = 85
         private const val WALLPAPER_DIR_NAME = "wallpapers"
         private const val PREFS_NAME = "onyx_photo_theme"
         private const val KEY_ACTIVE_PHOTO_ID = "active_photo_id"
+
+        internal fun computeTargetSize(width: Int, height: Int, maxEdgePx: Int): Pair<Int, Int> {
+            if (width <= 0 || height <= 0 || maxEdgePx <= 0) return 0 to 0
+            val longEdge = maxOf(width, height)
+            if (longEdge <= maxEdgePx) return width to height
+            val scale = maxEdgePx.toFloat() / longEdge.toFloat()
+            val targetW = (width * scale).toInt().coerceAtLeast(1)
+            val targetH = (height * scale).toInt().coerceAtLeast(1)
+            return targetW to targetH
+        }
+
+        internal fun calculateInSampleSize(width: Int, height: Int, maxEdgePx: Int): Int {
+            var sample = 1
+            var curW = width
+            var curH = height
+            while (maxOf(curW, curH) > maxEdgePx * 2) {
+                curW /= 2
+                curH /= 2
+                sample *= 2
+            }
+            return sample
+        }
     }
 }
