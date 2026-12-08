@@ -29,6 +29,7 @@ import com.standby.amoled.ui.standby.StandByLayoutMetrics
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.AmoledColorSpectrum
 import com.standby.amoled.ui.theme.BackgroundPreset
+import com.standby.amoled.ui.theme.NightTintPreset
 import com.standby.amoled.ui.theme.PhotoPaletteExtractor
 import com.standby.amoled.ui.theme.TextPrimary
 import androidx.compose.ui.graphics.Color
@@ -837,6 +838,64 @@ class StandByLogicTest {
         for (s in listOf(StringsEn, StringsTr, StringsEs)) {
             assertTrue(s.colorNightOverrideHint.isNotBlank())
             assertTrue(s.updateReopenInstallerBtn.isNotBlank())
+            assertTrue(s.nightTintLabel.isNotBlank())
+            assertTrue(s.nightTintSpectrumHint.isNotBlank())
+            assertTrue(s.photoPickAlbumBtn.isNotBlank())
+            assertTrue(s.photoShuffleTitle.isNotBlank())
+            assertTrue(s.photoAlbumNextBtn.isNotBlank())
+            for (preset in NightTintPreset.entries) {
+                assertTrue(s.nightTintLabel(preset).isNotBlank())
+            }
         }
+    }
+
+    @Test
+    fun persistentSlideshowAndCustomizableNightModeTintsWorkAccurately() {
+        val baseNow = 1_750_000_000_000L
+
+        // Fixed slideshow never auto-schedules
+        assertEquals(Long.MAX_VALUE, PhotoThemeStore.computeSlideshowDelayMs(0, baseNow, baseNow + 600_000L))
+
+        // 1-minute option & partial elapsed wall-clock preservation (no reset!)
+        assertEquals(60_000L, PhotoThemeStore.computeSlideshowDelayMs(1, baseNow, baseNow))
+        assertEquals(180_000L, PhotoThemeStore.computeSlideshowDelayMs(5, baseNow, baseNow + 120_000L))
+        // When elapsed >= interval (e.g., while Auto-AOD dimmed), advances immediately on wake (0 ms wait)
+        assertEquals(0L, PhotoThemeStore.computeSlideshowDelayMs(5, baseNow, baseNow + 420_000L))
+        // Clock skew / future lastChangeMs falls back cleanly to full interval
+        assertEquals(300_000L, PhotoThemeStore.computeSlideshowDelayMs(5, baseNow + 60_000L, baseNow))
+
+        // Sequential wrapping & guaranteed distinct shuffle index
+        assertEquals(1, PhotoThemeStore.nextPhotoIndex(0, 3, shuffle = false))
+        assertEquals(0, PhotoThemeStore.nextPhotoIndex(2, 3, shuffle = false))
+        for (current in 0 until 5) {
+            for (rand in 0 until 4) {
+                val picked = PhotoThemeStore.nextPhotoIndex(current, 5, shuffle = true) { rand }
+                assertTrue("Shuffle must pick different photo from $current", picked != current && picked in 0 until 5)
+            }
+        }
+
+        // NightTintPreset parsing, Keep My Colors (null tint), and custom dim spectrum ceiling
+        assertEquals(6, NightTintPreset.entries.size)
+        assertEquals(NightTintPreset.EMBER_RED, NightTintPreset.fromId("unknown"))
+        assertEquals(NightTintPreset.DIM_AMBER, NightTintPreset.fromId("amber"))
+        assertEquals(null, StandBySettings(nightTintPreset = NightTintPreset.OWN_COLORS).resolvedNightTintColor)
+        assertEquals(
+            NightTintPreset.DIM_AMBER.primary,
+            StandBySettings(nightTintPreset = NightTintPreset.DIM_AMBER).resolvedNightTintColor
+        )
+        for (hue in listOf(0f, 45f, 120f, 210f, 300f)) {
+            val nightColor = AmoledColorSpectrum.nightColorFromHue(hue)
+            assertTrue(nightColor.red <= 0.80f && nightColor.green <= 0.80f && nightColor.blue <= 0.80f)
+        }
+
+        val customNightSettings = StandBySettings(
+            photoIntervalMinutes = 1,
+            photoShuffle = true,
+            nightTintPreset = NightTintPreset.DIM_AMBER,
+            customNightTintArgb = 0xFFC98A2E.toInt()
+        )
+        assertEquals(1, customNightSettings.photoIntervalMinutes)
+        assertTrue(customNightSettings.photoShuffle)
+        assertEquals(Color(0xFFC98A2E), customNightSettings.resolvedNightTintColor)
     }
 }

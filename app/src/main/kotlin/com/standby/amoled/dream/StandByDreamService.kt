@@ -124,8 +124,10 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        if (::photoStore.isInitialized) {
+        if (::photoStore.isInitialized && ::preferences.isInitialized) {
             photoStore.loadExisting()
+            val s = preferences.settings.value
+            photoStore.advanceIfDue(s.photoIntervalMinutes, s.photoShuffle)
         }
         StandByRuntimeState.markForeground(isAodSession = false)
         window?.let { WindowDisplayHelper.applyLowRefreshRate(it) }

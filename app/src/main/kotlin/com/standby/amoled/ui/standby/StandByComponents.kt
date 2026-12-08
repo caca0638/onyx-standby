@@ -83,6 +83,7 @@ import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.ChargingGreen
 import com.standby.amoled.ui.theme.ClockFonts
+import com.standby.amoled.ui.theme.NightPaletteHelper
 import com.standby.amoled.ui.theme.NightRedPrimary
 import com.standby.amoled.ui.theme.NightRedSecondary
 import com.standby.amoled.ui.theme.NightRedSurface
@@ -104,6 +105,7 @@ data class StandByPalette(
     val cardBorder: Color,
     val chargingColor: Color,
     val isNight: Boolean,
+    val nightTint: Color? = null,
     val screenBg: Color = AmoledBlack,
     val hasPhotoBackground: Boolean = false
 )
@@ -124,6 +126,7 @@ fun rememberStandByPalette(
     accentOverride: Color? = null,
     clockColorOverride: Color? = null,
     backgroundColorOverride: Color? = null,
+    nightTintOverride: Color? = null,
     photoHarmony: PhotoHarmony? = null,
     isPhotoActive: Boolean = false,
     isNightActive: Boolean = settings.nightMode
@@ -131,40 +134,65 @@ fun rememberStandByPalette(
     val isNight = isNightActive
     val effectivePhotoActive = isPhotoActive && !isAodDimmed
     val useAdaptivePhotoColor = isPhotoActive && settings.photoAutoColor && photoHarmony != null
+    val activeNightTint = if (isNight) (nightTintOverride ?: settings.resolvedNightTintColor) else null
     val colorAnimSpec = if (isAodDimmed) PaletteDimAnimSpec else PaletteWakeAnimSpec
 
-    val basePrimary = when {
-        isNight -> NightRedPrimary
+    val ownPrimary = when {
         clockColorOverride != null -> clockColorOverride
         useAdaptivePhotoColor -> photoHarmony.clockColor
         else -> settings.resolvedClockTextColor
     }
-    val baseSecondary = when {
-        isNight -> NightRedSecondary
-        effectivePhotoActive -> Color(0xFFD0D5DF)
-        else -> TextSecondary
-    }
-    val baseAccent = when {
-        isNight -> NightRedPrimary
+    val ownAccent = when {
         accentOverride != null -> accentOverride
         useAdaptivePhotoColor -> photoHarmony.accentColor
         else -> settings.resolvedAccentColor
     }
+
+    val basePrimary = when {
+        isNight && activeNightTint != null -> activeNightTint
+        isNight -> NightPaletteHelper.dimOwnColor(ownPrimary)
+        else -> ownPrimary
+    }
+    val baseSecondary = when {
+        isNight && activeNightTint != null -> NightPaletteHelper.secondaryFrom(activeNightTint)
+        isNight -> NightPaletteHelper.dimOwnColor(if (effectivePhotoActive) Color(0xFFD0D5DF) else TextSecondary)
+        effectivePhotoActive -> Color(0xFFD0D5DF)
+        else -> TextSecondary
+    }
+    val baseAccent = when {
+        isNight && activeNightTint != null -> activeNightTint
+        isNight -> NightPaletteHelper.dimOwnColor(ownAccent)
+        else -> ownAccent
+    }
     val baseCardBg = when {
         isAodDimmed -> AmoledBlack
-        effectivePhotoActive && isNight -> Color(0xB8070202)
+        isNight && activeNightTint != null -> if (effectivePhotoActive) {
+            NightPaletteHelper.surfaceFrom(activeNightTint).copy(alpha = 0.72f)
+        } else {
+            NightPaletteHelper.surfaceFrom(activeNightTint)
+        }
+        isNight -> if (effectivePhotoActive) Color(0xB0070709) else Color(0xFF070709)
         effectivePhotoActive -> Color(0xA608090C) // Frosted obsidian glass over photo depth
-        isNight -> NightRedSurface
         else -> SurfaceCard
     }
     val baseCardBorder = when {
-        isAodDimmed -> if (isNight) NightRedSecondary.copy(alpha = 0.18f) else Color(0xFF1A1A20)
-        effectivePhotoActive && isNight -> NightRedSecondary.copy(alpha = 0.34f)
+        isNight && activeNightTint != null -> NightPaletteHelper.secondaryFrom(activeNightTint).copy(
+            alpha = when {
+                isAodDimmed -> 0.18f
+                effectivePhotoActive -> 0.34f
+                else -> 0.35f
+            }
+        )
+        isAodDimmed -> Color(0xFF1A1A20)
+        isNight -> if (effectivePhotoActive) Color.White.copy(alpha = 0.12f) else SurfaceCardBorder.copy(alpha = 0.7f)
         effectivePhotoActive -> Color.White.copy(alpha = 0.14f)
-        isNight -> NightRedSecondary.copy(alpha = 0.35f)
         else -> SurfaceCardBorder
     }
-    val baseCharging = if (isNight) NightRedPrimary else ChargingGreen
+    val baseCharging = when {
+        isNight && activeNightTint != null -> activeNightTint
+        isNight -> NightPaletteHelper.dimOwnColor(ChargingGreen)
+        else -> ChargingGreen
+    }
     val baseScreenBg = if (isAodDimmed || isNight) {
         AmoledBlack
     } else {
@@ -215,6 +243,7 @@ fun rememberStandByPalette(
         cardBorder = cardBorder,
         chargingColor = charging,
         isNight = isNight,
+        nightTint = activeNightTint,
         screenBg = screenBg,
         hasPhotoBackground = effectivePhotoActive
     )
@@ -229,7 +258,7 @@ fun BatteryPill(
 ) {
     val strings = LocalStrings.current
     val ringColor = when {
-        palette.isNight -> NightRedPrimary
+        palette.isNight -> palette.accent
         battery.isCharging -> palette.chargingColor
         battery.levelPercent <= 20 -> Color(0xFFFF453A)
         else -> palette.accent
@@ -683,19 +712,9 @@ fun AlbumArtworkBox(
     cornerRadius: Dp,
     modifier: Modifier = Modifier
 ) {
-    val nightColorFilter = remember(palette.isNight) {
+    val nightColorFilter = remember(palette.isNight, palette.nightTint) {
         if (palette.isNight) {
-            // Convert artwork to subtle crimson monochrome so it respects Night Mode
-            ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        0.45f, 0.35f, 0.15f, 0f, 10f,
-                        0.05f, 0.05f, 0.02f, 0f, 0f,
-                        0.05f, 0.02f, 0.02f, 0f, 0f,
-                        0f, 0f, 0f, 0.85f, 0f
-                    )
-                )
-            )
+            ColorFilter.colorMatrix(NightPaletteHelper.buildMediaColorMatrix(palette.nightTint, alphaScale = 0.85f))
         } else {
             null
         }

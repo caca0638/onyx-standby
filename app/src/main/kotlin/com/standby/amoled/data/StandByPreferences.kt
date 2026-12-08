@@ -8,6 +8,7 @@ import com.standby.amoled.i18n.AppLanguage
 import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.BackgroundPreset
+import com.standby.amoled.ui.theme.NightTintPreset
 import com.standby.amoled.ui.theme.TextPrimary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,9 +60,12 @@ data class StandBySettings(
     val customBackgroundArgb: Int? = null,
     val photoAutoColor: Boolean = true,
     val photoScrimAlpha: Float = 0.58f, // 0.35f..0.85f optical vignette intensity
-    val photoIntervalMinutes: Int = 15, // 0 (fixed), 5, 15, 30
+    val photoIntervalMinutes: Int = 15, // 0 (fixed), 1, 5, 15, 30
+    val photoShuffle: Boolean = false,
     val clockStyle: ClockStyle = ClockStyle.BOLD_DIGITAL,
     val nightMode: Boolean = false,
+    val nightTintPreset: NightTintPreset = NightTintPreset.EMBER_RED,
+    val customNightTintArgb: Int? = null,
     val autoNightScheduleEnabled: Boolean = false,
     val nightScheduleStartMinutes: Int = ClockTicker.DEFAULT_NIGHT_START_MINUTES,
     val nightScheduleEndMinutes: Int = ClockTicker.DEFAULT_NIGHT_END_MINUTES,
@@ -89,6 +93,10 @@ data class StandBySettings(
 
     val resolvedBackgroundColor: Color
         get() = customBackgroundArgb?.let { Color(it) } ?: backgroundPreset.color
+
+    /** Resolved Night Mode tint color, or null when NightTintPreset.OWN_COLORS is active. */
+    val resolvedNightTintColor: Color?
+        get() = customNightTintArgb?.let { Color(it) } ?: nightTintPreset.primary
 }
 
 class StandByPreferences(context: Context) {
@@ -101,6 +109,7 @@ class StandByPreferences(context: Context) {
         val rawCustomArgb = prefs.getInt(KEY_CUSTOM_ACCENT_ARGB, 0)
         val rawClockColorArgb = prefs.getInt(KEY_CLOCK_TEXT_COLOR_ARGB, 0)
         val rawCustomBgArgb = prefs.getInt(KEY_CUSTOM_BG_ARGB, 0)
+        val rawCustomNightArgb = prefs.getInt(KEY_CUSTOM_NIGHT_TINT_ARGB, 0)
         val rawInterval = prefs.getInt(KEY_PHOTO_INTERVAL_MINUTES, 15)
         val sanitizedInterval = if (rawInterval in ALLOWED_PHOTO_INTERVALS) rawInterval else 15
         return StandBySettings(
@@ -115,8 +124,13 @@ class StandByPreferences(context: Context) {
             photoAutoColor = prefs.getBoolean(KEY_PHOTO_AUTO_COLOR, true),
             photoScrimAlpha = prefs.getFloat(KEY_PHOTO_SCRIM_ALPHA, 0.58f).coerceIn(0.35f, 0.85f),
             photoIntervalMinutes = sanitizedInterval,
+            photoShuffle = prefs.getBoolean(KEY_PHOTO_SHUFFLE, false),
             clockStyle = ClockStyle.fromId(prefs.getString(KEY_CLOCK_STYLE, ClockStyle.BOLD_DIGITAL.id)),
             nightMode = prefs.getBoolean(KEY_NIGHT_MODE, false),
+            nightTintPreset = NightTintPreset.fromId(
+                prefs.getString(KEY_NIGHT_TINT_PRESET, NightTintPreset.EMBER_RED.id)
+            ),
+            customNightTintArgb = if (rawCustomNightArgb != 0) rawCustomNightArgb else null,
             autoNightScheduleEnabled = prefs.getBoolean(KEY_AUTO_NIGHT_SCHEDULE, false),
             nightScheduleStartMinutes = prefs.getInt(KEY_NIGHT_START_MINUTES, ClockTicker.DEFAULT_NIGHT_START_MINUTES)
                 .coerceIn(0, ClockTicker.MINUTES_PER_DAY - 1),
@@ -157,8 +171,11 @@ class StandByPreferences(context: Context) {
             putBoolean(KEY_PHOTO_AUTO_COLOR, updated.photoAutoColor)
             putFloat(KEY_PHOTO_SCRIM_ALPHA, updated.photoScrimAlpha)
             putInt(KEY_PHOTO_INTERVAL_MINUTES, updated.photoIntervalMinutes)
+            putBoolean(KEY_PHOTO_SHUFFLE, updated.photoShuffle)
             putString(KEY_CLOCK_STYLE, updated.clockStyle.id)
             putBoolean(KEY_NIGHT_MODE, updated.nightMode)
+            putString(KEY_NIGHT_TINT_PRESET, updated.nightTintPreset.id)
+            putInt(KEY_CUSTOM_NIGHT_TINT_ARGB, updated.customNightTintArgb ?: 0)
             putBoolean(KEY_AUTO_NIGHT_SCHEDULE, updated.autoNightScheduleEnabled)
             putInt(KEY_NIGHT_START_MINUTES, updated.nightScheduleStartMinutes)
             putInt(KEY_NIGHT_END_MINUTES, updated.nightScheduleEndMinutes)
@@ -197,8 +214,11 @@ class StandByPreferences(context: Context) {
         private const val KEY_PHOTO_AUTO_COLOR = "photo_auto_color"
         private const val KEY_PHOTO_SCRIM_ALPHA = "photo_scrim_alpha"
         private const val KEY_PHOTO_INTERVAL_MINUTES = "photo_interval_minutes"
+        private const val KEY_PHOTO_SHUFFLE = "photo_shuffle"
         private const val KEY_CLOCK_STYLE = "clock_style"
         private const val KEY_NIGHT_MODE = "night_mode"
+        private const val KEY_NIGHT_TINT_PRESET = "night_tint_preset"
+        private const val KEY_CUSTOM_NIGHT_TINT_ARGB = "custom_night_tint_argb"
         private const val KEY_AUTO_NIGHT_SCHEDULE = "auto_night_schedule"
         private const val KEY_NIGHT_START_MINUTES = "night_schedule_start_minutes"
         private const val KEY_NIGHT_END_MINUTES = "night_schedule_end_minutes"
@@ -217,6 +237,6 @@ class StandByPreferences(context: Context) {
         private const val KEY_SHOW_POMODORO_PAGE = "show_pomodoro_page"
         private const val KEY_GESTURES_ENABLED = "gestures_enabled"
         private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
-        private val ALLOWED_PHOTO_INTERVALS = setOf(0, 5, 15, 30)
+        private val ALLOWED_PHOTO_INTERVALS = setOf(0, 1, 5, 15, 30)
     }
 }

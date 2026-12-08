@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.i18n.StandByStrings
 import com.standby.amoled.media.NotificationBadgeItem
 import com.standby.amoled.media.NotificationEntryDetail
+import com.standby.amoled.ui.theme.NightPaletteHelper
 import com.standby.amoled.ui.theme.SurfaceCard
 import com.standby.amoled.ui.theme.SurfaceCardBorder
 import com.standby.amoled.ui.theme.SurfaceDark
@@ -69,12 +71,17 @@ fun NotificationQuickSheet(
     val iconFilter = remember(palette.accent) { ColorFilter.tint(palette.accent.copy(alpha = 0.88f)) }
     val surfaceBg = if (palette.isNight) palette.cardBg else SurfaceDark
     val borderCol = if (palette.isNight) palette.cardBorder else SurfaceCardBorder
-    val entryBg = if (palette.isNight) Color(0xFF140707) else SurfaceCard
+    val entryBg = if (palette.isNight) {
+        palette.nightTint?.let { NightPaletteHelper.entryBgFrom(it) } ?: Color(0xFF101014)
+    } else {
+        SurfaceCard
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.78f))
+            .displayCutoutPadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

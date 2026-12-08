@@ -3,6 +3,8 @@ package com.standby.amoled.ui.standby
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -81,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.standby.amoled.data.ActivePhotoFrame
 import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.ClockStyle
+import com.standby.amoled.data.PhotoAlbumInfo
 import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.i18n.AppStringsProvider
@@ -96,6 +99,7 @@ import com.standby.amoled.system.BatteryMonitor
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.NextAlarmState
+import com.standby.amoled.system.OrientationClassifier
 import com.standby.amoled.system.PomodoroState
 import com.standby.amoled.system.StandByAutoTriggerService
 import com.standby.amoled.system.StandByRuntimeState
@@ -103,12 +107,14 @@ import com.standby.amoled.system.StandByTileService
 import com.standby.amoled.system.SystemSettingsHelper
 import com.standby.amoled.system.WindowDisplayHelper
 import com.standby.amoled.ui.theme.AmoledBlack
+import com.standby.amoled.ui.theme.NightPaletteHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
@@ -123,6 +129,7 @@ fun StandByScreen(
     onExitDream: (() -> Unit)? = null,
     onExitSession: (() -> Unit)? = null,
     onPickPhotos: (() -> Unit)? = null,
+    onPickAlbum: (() -> Unit)? = null,
     onSettingsOpenChanged: (Boolean) -> Unit = {},
     onAutoAodEnabledChanged: (Boolean) -> Unit = {},
     onAutoCloseOnPortraitChanged: (Boolean) -> Unit = {},
@@ -141,6 +148,8 @@ fun StandByScreen(
     val updateState by (updateManager?.state ?: remember { MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle) })
         .collectAsStateWithLifecycle()
     val photoItems by (photoStore?.items ?: remember { MutableStateFlow(emptyList()) })
+        .collectAsStateWithLifecycle()
+    val albumInfo by (photoStore?.albumInfo ?: remember { MutableStateFlow<PhotoAlbumInfo?>(null) })
         .collectAsStateWithLifecycle()
     val activePhotoFrame by (photoStore?.activeFrame ?: remember { MutableStateFlow<ActivePhotoFrame?>(null) })
         .collectAsStateWithLifecycle()
@@ -166,6 +175,7 @@ fun StandByScreen(
     var previewClockColorOverride by remember { mutableStateOf<Color?>(null) }
     var previewBackgroundOverride by remember { mutableStateOf<Color?>(null) }
     var previewPhotoScrimOverride by remember { mutableStateOf<Float?>(null) }
+    var previewNightTintOverride by remember { mutableStateOf<Color?>(null) }
     var appliedWindowBrightness by remember { mutableStateOf<Float?>(null) }
     var brightnessHudPercent by remember { mutableStateOf<Int?>(null) }
     var brightnessHudTrigger by remember { mutableIntStateOf(0) }
@@ -256,6 +266,7 @@ fun StandByScreen(
             previewClockColorOverride = null
             previewBackgroundOverride = null
             previewPhotoScrimOverride = null
+            previewNightTintOverride = null
             appliedWindowBrightness = null
             brightnessHudPercent = null
             styleToastLabel = null
@@ -269,8 +280,57 @@ fun StandByScreen(
             previewClockColorOverride = null
             previewBackgroundOverride = null
             previewPhotoScrimOverride = null
+            previewNightTintOverride = null
         }
         onSettingsOpenChanged(hasActiveOverlay)
+    }
+
+    val canHandleBack = showSettings || selectedBadgeItem != null || showUpdatePrompt
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(enabled = canHandleBack) {
+            when {
+                showUpdatePrompt -> {
+                    if (updateState is AppUpdateUiState.Downloading ||
+                        updateState is AppUpdateUiState.Verifying
+                    ) {
+                        updateManager?.cancelDownload()
+                    } else {
+                        updateManager?.dismissPromptForSession()
+                    }
+                }
+                showSettings -> {
+                    previewBrightnessOverride = null
+                    previewAccentOverride = null
+                    previewClockColorOverride = null
+                    previewBackgroundOverride = null
+                    previewPhotoScrimOverride = null
+                    previewNightTintOverride = null
+                    showSettings = false
+                    showHud = false
+                }
+                selectedBadgeItem != null -> {
+                    selectedBadgePkg = null
+                }
+            }
+        }
+    }
+
+    // Enforce low-battery guard live if battery drops to <= 15% while unplugged in Auto-AOD
+    LaunchedEffect(
+        isAodSession,
+        settings.lowBatteryGuardEnabled,
+        batteryState.levelPercent,
+        batteryState.isCharging,
+        hasActiveOverlay
+    ) {
+        if (isAodSession &&
+            settings.lowBatteryGuardEnabled &&
+            !batteryState.isCharging &&
+            batteryState.levelPercent in 1..OrientationClassifier.DEFAULT_LOW_BATTERY_THRESHOLD &&
+            !hasActiveOverlay
+        ) {
+            onExitSession?.invoke()
+        }
     }
 
     LaunchedEffect(brightnessHudTrigger) {
@@ -299,6 +359,7 @@ fun StandByScreen(
         accentOverride = previewAccentOverride,
         clockColorOverride = previewClockColorOverride,
         backgroundColorOverride = previewBackgroundOverride,
+        nightTintOverride = previewNightTintOverride,
         photoHarmony = activePhotoFrame?.harmony,
         isPhotoActive = isPhotoBackgroundActive,
         isNightActive = effectiveNightMode
@@ -332,12 +393,12 @@ fun StandByScreen(
         aodSessionToken,
         previewBrightnessOverride
     ) {
-        val target = previewBrightnessOverride ?: when {
-            isAodDimmed && effectiveNightMode -> minOf(settings.aodBrightnessLevel, 0.05f)
+        val nightCap = if (isAodDimmed) 0.05f else 0.09f
+        val rawTarget = previewBrightnessOverride ?: when {
             isAodDimmed -> settings.aodBrightnessLevel
-            effectiveNightMode -> minOf(settings.brightnessLevel, 0.09f)
             else -> settings.brightnessLevel
         }
+        val target = if (effectiveNightMode) minOf(rawTarget, nightCap) else rawTarget
         val start = appliedWindowBrightness
         if (previewBrightnessOverride != null || start == null || abs(target - start) < 0.005f) {
             appliedWindowBrightness = target
@@ -437,25 +498,31 @@ fun StandByScreen(
         }
     }
 
-    // Idle-safe photo slideshow loop (0 idle GPU frames; wakes only on configured interval when visible)
+    // Wall-clock persistent photo slideshow loop (0 idle GPU frames in AOD; catches up immediately on wake)
+    val totalPhotoCount = albumInfo?.photoCount ?: photoItems.size
     LaunchedEffect(
         isLifecycleResumed,
         isPhotoBackgroundActive,
         isAodDimmed,
         settings.photoIntervalMinutes,
-        photoItems.size,
+        settings.photoShuffle,
+        totalPhotoCount,
         activePhotoFrame?.id
     ) {
         if (!isLifecycleResumed ||
             !isPhotoBackgroundActive ||
             isAodDimmed ||
             settings.photoIntervalMinutes <= 0 ||
-            photoItems.size <= 1
+            totalPhotoCount <= 1 ||
+            photoStore == null
         ) {
             return@LaunchedEffect
         }
-        delay(settings.photoIntervalMinutes * 60_000L)
-        photoStore?.advanceNext()
+        val waitMs = photoStore.remainingSlideshowDelayMs(settings.photoIntervalMinutes)
+        if (waitMs > 0L) {
+            delay(waitMs)
+        }
+        photoStore.advanceNext(shuffle = settings.photoShuffle)
     }
 
     // Subtle OLED burn-in protection pixel shift every 60 seconds (paused when backgrounded)
@@ -611,7 +678,9 @@ fun StandByScreen(
                         val delta = (-dragAmount / sensitivityPx) * (maxB - minB)
                         dragBrightness = (dragBrightness + delta).coerceIn(minB, maxB)
                         previewBrightnessOverride = dragBrightness
-                        brightnessHudPercent = (dragBrightness * 100f).toInt().coerceIn(1, 100)
+                        brightnessHudPercent = (((dragBrightness - minB) / (maxB - minB)) * 100f)
+                            .roundToInt()
+                            .coerceIn(0, 100)
                         brightnessHudTrigger++
                     },
                     onDragEnd = {
@@ -638,17 +707,10 @@ fun StandByScreen(
     ) {
         // 4-Layer Apple StandBy Optical Depth Photo Backdrop (collapses to pure #000000 in dimmed AOD)
         if (isPhotoBackgroundActive && photoLayerAlphaState.value > 0.005f) {
-            val nightPhotoFilter = remember(effectiveNightMode) {
+            val nightPhotoFilter = remember(effectiveNightMode, palette.nightTint) {
                 if (effectiveNightMode) {
                     ColorFilter.colorMatrix(
-                        ColorMatrix(
-                            floatArrayOf(
-                                0.42f, 0.32f, 0.14f, 0f, 4f,
-                                0.04f, 0.04f, 0.02f, 0f, 0f,
-                                0.04f, 0.02f, 0.02f, 0f, 0f,
-                                0f, 0f, 0f, 0.90f, 0f
-                            )
-                        )
+                        NightPaletteHelper.buildMediaColorMatrix(palette.nightTint, alphaScale = 0.90f)
                     )
                 } else {
                     null
@@ -1016,7 +1078,9 @@ fun StandByScreen(
                 previewAccentColor = previewAccentOverride,
                 previewClockColor = previewClockColorOverride,
                 previewBackgroundColor = previewBackgroundOverride,
+                previewNightTintColor = previewNightTintOverride,
                 photoItems = photoItems,
+                albumInfo = albumInfo,
                 activePhotoId = activePhotoFrame?.id,
                 hasNotificationAccess = mediaState.hasPermission,
                 hasOverlayAccess = hasOverlayAccess,
@@ -1063,6 +1127,16 @@ fun StandByScreen(
                         StandByAutoTriggerService.refreshLanguage(context)
                     }
                 },
+                onToggleNightMode = { enabled ->
+                    if (settings.autoNightScheduleEnabled) {
+                        if (!enabled && settings.nightMode) {
+                            preferences.update { it.copy(nightMode = false) }
+                        }
+                        nightModeOverride = enabled
+                    } else {
+                        preferences.update { it.copy(nightMode = enabled) }
+                    }
+                },
                 onOpenNotificationSettings = {
                     SystemSettingsHelper.openNotificationListenerSettings(context)
                 },
@@ -1081,8 +1155,11 @@ fun StandByScreen(
                     }
                 },
                 onPickPhotos = onPickPhotos,
+                onPickAlbum = onPickAlbum,
+                onNextPhoto = { photoStore?.advanceNext(shuffle = settings.photoShuffle) },
                 onSelectPhoto = { id -> photoStore?.selectPhoto(id) },
                 onRemovePhoto = { id -> photoStore?.removePhoto(id) },
+                onClearAlbum = { photoStore?.clearAlbum() },
                 onClearPhotos = {
                     photoStore?.clearAll()
                     preferences.update { it.copy(backgroundMode = BackgroundMode.SOLID) }
@@ -1102,12 +1179,16 @@ fun StandByScreen(
                 onPreviewPhotoScrim = { scrim ->
                     previewPhotoScrimOverride = scrim
                 },
+                onPreviewNightTint = { tint ->
+                    previewNightTintOverride = tint
+                },
                 onDismiss = {
                     previewBrightnessOverride = null
                     previewAccentOverride = null
                     previewClockColorOverride = null
                     previewBackgroundOverride = null
                     previewPhotoScrimOverride = null
+                    previewNightTintOverride = null
                     showSettings = false
                     showHud = false
                 }
@@ -1156,7 +1237,10 @@ fun StandByScreen(
                 state = updateState,
                 currentVersion = updateManager?.currentVersion.orEmpty(),
                 accent = palette.accent,
-                onUpdateNow = { release -> updateManager?.downloadAndInstall(release) },
+                onUpdateNow = { release ->
+                    showSettings = false
+                    updateManager?.downloadAndInstall(release)
+                },
                 onDismiss = { updateManager?.dismissPromptForSession() },
                 onSkipUntilNextVersion = { version ->
                     preferences.update { it.copy(skippedUpdateVersion = version) }
@@ -1283,7 +1367,8 @@ private fun SplitStandByPage(
                         alarm = alarm,
                         use24Hour = settings.use24Hour,
                         clockState = clockState,
-                        palette = palette
+                        palette = palette,
+                        isActive = isClockVisible
                     )
                 }
                 if (badges.items.isNotEmpty()) {
@@ -1322,6 +1407,7 @@ private fun SplitStandByPage(
                     isAodDimmed = isAodDimmed,
                     hasMediaPermission = media.hasPermission,
                     onRequestPermission = onRequestPermission,
+                    isActive = isClockVisible,
                     modifier = Modifier
                         .weight(0.96f)
                         .fillMaxHeight(0.78f)
@@ -1364,7 +1450,8 @@ private fun SplitStandByPage(
                         alarm = alarm,
                         use24Hour = settings.use24Hour,
                         clockState = clockState,
-                        palette = palette
+                        palette = palette,
+                        isActive = isClockVisible
                     )
                 }
                 if (badges.items.isNotEmpty()) {
@@ -1402,6 +1489,7 @@ private fun SplitStandByPage(
                     isAodDimmed = isAodDimmed,
                     hasMediaPermission = media.hasPermission,
                     onRequestPermission = onRequestPermission,
+                    isActive = isClockVisible,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(250.dp)
@@ -1455,7 +1543,8 @@ private fun GiantClockPage(
             battery = battery,
             alarm = alarm,
             use24Hour = settings.use24Hour,
-            palette = palette
+            palette = palette,
+            isActive = isClockVisible
         )
 
         // Giant Center Clock (commands the screen like iPhone StandBy; date already in top strip)

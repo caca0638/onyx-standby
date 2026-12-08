@@ -2,6 +2,8 @@ package com.standby.amoled.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorMatrix
+import java.util.Locale
 import kotlin.math.abs
 
 val AmoledBlack = Color(0xFF000000)
@@ -69,6 +71,81 @@ enum class BackgroundPreset(
 }
 
 /**
+ * Customizable eye-comfort Night Mode color tones (including Keep My Colors).
+ */
+@Immutable
+enum class NightTintPreset(
+    val id: String,
+    val primary: Color?
+) {
+    EMBER_RED("red", Color(0xFFC43A34)),
+    DIM_AMBER("amber", Color(0xFFC98A2E)),
+    WARM_GOLD("gold", Color(0xFFC7A854)),
+    MOON_BLUE("blue", Color(0xFF5A82B5)),
+    SOFT_SAGE("sage", Color(0xFF549970)),
+    OWN_COLORS("own", null);
+
+    companion object {
+        fun fromId(id: String?): NightTintPreset =
+            entries.firstOrNull { it.id == id } ?: EMBER_RED
+    }
+}
+
+object NightPaletteHelper {
+    fun secondaryFrom(primary: Color): Color = Color(
+        red = primary.red * 0.56f,
+        green = primary.green * 0.56f,
+        blue = primary.blue * 0.56f,
+        alpha = 1f
+    )
+
+    fun surfaceFrom(primary: Color): Color = Color(
+        red = primary.red * 0.045f,
+        green = primary.green * 0.045f,
+        blue = primary.blue * 0.045f,
+        alpha = 1f
+    )
+
+    fun entryBgFrom(primary: Color): Color = Color(
+        red = primary.red * 0.09f,
+        green = primary.green * 0.09f,
+        blue = primary.blue * 0.09f,
+        alpha = 1f
+    )
+
+    fun dimOwnColor(color: Color): Color = Color(
+        red = color.red * 0.76f,
+        green = color.green * 0.76f,
+        blue = color.blue * 0.76f,
+        alpha = color.alpha
+    )
+
+    fun buildMediaColorMatrix(nightTint: Color?, alphaScale: Float = 0.88f): ColorMatrix {
+        if (nightTint == null) {
+            return ColorMatrix(
+                floatArrayOf(
+                    0.55f, 0f, 0f, 0f, 0f,
+                    0f, 0.55f, 0f, 0f, 0f,
+                    0f, 0f, 0.55f, 0f, 0f,
+                    0f, 0f, 0f, alphaScale, 0f
+                )
+            )
+        }
+        val r = nightTint.red * 0.62f
+        val g = nightTint.green * 0.62f
+        val b = nightTint.blue * 0.62f
+        return ColorMatrix(
+            floatArrayOf(
+                0.30f * r, 0.59f * r, 0.11f * r, 0f, 3f * nightTint.red,
+                0.30f * g, 0.59f * g, 0.11f * g, 0f, 3f * nightTint.green,
+                0.30f * b, 0.59f * b, 0.11f * b, 0f, 3f * nightTint.blue,
+                0f, 0f, 0f, alphaScale, 0f
+            )
+        )
+    }
+}
+
+/**
  * Pure JVM-safe HSV -> Eye-comfort AMOLED silk Color conversion.
  * Keeps saturation (0.60) and value (0.93) gentle so custom hues never glare in dark bedrooms.
  */
@@ -77,6 +154,8 @@ object AmoledColorSpectrum {
     private const val SILK_VALUE = 0.93f
     private const val DARK_BG_SATURATION = 0.55f
     private const val DARK_BG_VALUE = 0.11f
+    private const val NIGHT_TINT_SATURATION = 0.65f
+    private const val NIGHT_TINT_VALUE = 0.78f
 
     fun colorFromHue(hueDegrees: Float): Color =
         hsvToColor(hueDegrees, SILK_SATURATION, SILK_VALUE)
@@ -84,6 +163,10 @@ object AmoledColorSpectrum {
     /** AMOLED-safe dark background spectrum capped at V = 0.11 so bedrooms remain restful. */
     fun darkBackgroundFromHue(hueDegrees: Float): Color =
         hsvToColor(hueDegrees, DARK_BG_SATURATION, DARK_BG_VALUE)
+
+    /** Dimmed Night Mode tint spectrum capped at V = 0.78 so bedrooms stay eye-comfortable. */
+    fun nightColorFromHue(hueDegrees: Float): Color =
+        hsvToColor(hueDegrees, NIGHT_TINT_SATURATION, NIGHT_TINT_VALUE)
 
     private fun hsvToColor(hueDegrees: Float, saturation: Float, value: Float): Color {
         val h = ((hueDegrees % 360f) + 360f) % 360f
@@ -124,6 +207,6 @@ object AmoledColorSpectrum {
 
     fun formatHex(argb: Int): String {
         val rgb = argb and 0xFFFFFF
-        return "#%06X".format(rgb)
+        return String.format(Locale.US, "#%06X", rgb)
     }
 }

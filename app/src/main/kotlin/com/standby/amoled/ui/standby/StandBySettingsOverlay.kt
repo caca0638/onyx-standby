@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,12 +38,14 @@ import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhonelinkSetup
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ScreenLockLandscape
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ButtonDefaults
@@ -77,10 +81,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.ClockStyle
+import com.standby.amoled.data.PhotoAlbumInfo
 import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.PhotoWallpaperItem
 import com.standby.amoled.data.StandBySettings
@@ -94,12 +100,15 @@ import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.AmoledColorSpectrum
 import com.standby.amoled.ui.theme.BackgroundPreset
 import com.standby.amoled.ui.theme.ChargingGreen
+import com.standby.amoled.ui.theme.NightPaletteHelper
 import com.standby.amoled.ui.theme.NightRedPrimary
+import com.standby.amoled.ui.theme.NightTintPreset
 import com.standby.amoled.ui.theme.SurfaceCard
 import com.standby.amoled.ui.theme.SurfaceCardBorder
 import com.standby.amoled.ui.theme.SurfaceDark
 import com.standby.amoled.ui.theme.TextPrimary
 import com.standby.amoled.ui.theme.TextSecondary
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val AOD_BRIGHTNESS_MIN = 0.015f
@@ -108,7 +117,7 @@ private const val STANDBY_BRIGHTNESS_MIN = 0.05f
 private const val STANDBY_BRIGHTNESS_MAX = 1f
 private const val PHOTO_SCRIM_MIN = 0.35f
 private const val PHOTO_SCRIM_MAX = 0.85f
-private val PHOTO_INTERVAL_OPTIONS = listOf(0, 5, 15, 30)
+private val PHOTO_INTERVAL_OPTIONS = listOf(0, 1, 5, 15, 30)
 
 /** Label always matches the slider fill position, so the value never contradicts the track. */
 private fun brightnessPercent(value: Float, min: Float, max: Float): Int =
@@ -121,7 +130,9 @@ fun StandBySettingsOverlay(
     previewAccentColor: Color? = null,
     previewClockColor: Color? = null,
     previewBackgroundColor: Color? = null,
+    previewNightTintColor: Color? = null,
     photoItems: List<PhotoWallpaperItem> = emptyList(),
+    albumInfo: PhotoAlbumInfo? = null,
     activePhotoId: String? = null,
     hasNotificationAccess: Boolean,
     hasOverlayAccess: Boolean,
@@ -136,26 +147,34 @@ fun StandBySettingsOverlay(
     onCheckUpdates: (() -> Unit)? = null,
     onOpenAvailableUpdate: ((UpdateReleaseInfo) -> Unit)? = null,
     onUpdateSettings: ((StandBySettings) -> StandBySettings) -> Unit,
+    onToggleNightMode: (Boolean) -> Unit = { enabled ->
+        onUpdateSettings { it.copy(nightMode = enabled) }
+    },
     onOpenNotificationSettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onAddQuickSettingsTile: () -> Unit = {},
     onPickPhotos: (() -> Unit)? = null,
+    onPickAlbum: (() -> Unit)? = null,
+    onNextPhoto: () -> Unit = {},
     onSelectPhoto: (String) -> Unit = {},
     onRemovePhoto: (String) -> Unit = {},
+    onClearAlbum: () -> Unit = {},
     onClearPhotos: () -> Unit = {},
     onPreviewBrightness: (Float?) -> Unit = {},
     onPreviewAccent: (Color?) -> Unit = {},
     onPreviewClockColor: (Color?) -> Unit = {},
     onPreviewBackground: (Color?) -> Unit = {},
     onPreviewPhotoScrim: (Float?) -> Unit = {},
+    onPreviewNightTint: (Color?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
     val accent = previewAccentColor ?: settings.resolvedAccentColor
     val effectiveClockColor = previewClockColor ?: settings.resolvedClockTextColor
     val effectiveBgColor = previewBackgroundColor ?: settings.resolvedBackgroundColor
+    val effectiveNightTint = previewNightTintColor ?: settings.resolvedNightTintColor
     val isSamsung = remember { Build.MANUFACTURER.equals("samsung", ignoreCase = true) }
     val deviceModel = remember { Build.MODEL?.trim().orEmpty() }
     val deviceLabel = if (deviceModel.isNotBlank()) {
@@ -185,6 +204,13 @@ fun StandBySettingsOverlay(
     var localBackgroundHue by remember(settings.customBackgroundArgb, settings.backgroundPreset) {
         mutableFloatStateOf(
             AmoledColorSpectrum.hueFromArgb(settings.resolvedBackgroundColor.toArgb())
+        )
+    }
+    var localNightHue by remember(settings.customNightTintArgb, settings.nightTintPreset) {
+        mutableFloatStateOf(
+            AmoledColorSpectrum.hueFromArgb(
+                (settings.resolvedNightTintColor ?: NightRedPrimary).toArgb()
+            )
         )
     }
     var selectedColorTab by remember { mutableIntStateOf(0) } // 0 = Accent, 1 = Clock, 2 = Backdrop
@@ -319,6 +345,7 @@ fun StandBySettingsOverlay(
                                                 selected = settings.clockStyle == style,
                                                 accent = accent,
                                                 clockColor = effectiveClockColor,
+                                                nightTint = effectiveNightTint,
                                                 isNight = isNightActive,
                                                 use24Hour = settings.use24Hour,
                                                 onClick = {
@@ -388,10 +415,10 @@ fun StandBySettingsOverlay(
                             onSelect = { selectedColorTab = it }
                         )
 
-                        if (isNightActive) {
+                        if (isNightActive && effectiveNightTint != null) {
                             Text(
                                 text = strings.colorNightOverrideHint,
-                                color = NightRedPrimary.copy(alpha = 0.85f),
+                                color = effectiveNightTint.copy(alpha = 0.88f),
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp
                             )
@@ -591,87 +618,199 @@ fun StandBySettingsOverlay(
                                         }
                                     )
                                 } else {
-                                    // Photo Frame Gallery & Depth Controls
+                                    // Photo Frame Gallery, Unlimited SAF Album & Depth Controls
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (onPickPhotos != null && photoItems.size < PhotoThemeStore.MAX_PHOTOS) {
+                                        if (onPickPhotos != null && (photoItems.size < PhotoThemeStore.MAX_PHOTOS || albumInfo != null)) {
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
                                                 color = accent.copy(alpha = 0.14f),
                                                 border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                                                 modifier = Modifier
-                                                    .height(52.dp)
+                                                    .weight(1f)
+                                                    .height(46.dp)
                                                     .clickable(onClick = onPickPhotos)
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                                    modifier = Modifier.padding(horizontal = 10.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.AddPhotoAlternate,
                                                         contentDescription = null,
                                                         tint = accent,
-                                                        modifier = Modifier.size(18.dp)
+                                                        modifier = Modifier.size(17.dp)
                                                     )
                                                     Text(
                                                         text = strings.photoAddBtn,
                                                         color = accent,
                                                         fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
                                         }
-
-                                        photoItems.forEach { item ->
-                                            val isSelected = item.id == activePhotoId
-                                            Box(
+                                        if (onPickAlbum != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = accent.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                                                 modifier = Modifier
-                                                    .size(width = 74.dp, height = 52.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .border(
-                                                        width = if (isSelected) 2.dp else 1.dp,
-                                                        color = if (isSelected) accent else SurfaceCardBorder,
-                                                        shape = RoundedCornerShape(12.dp)
-                                                    )
-                                                    .clickable { onSelectPhoto(item.id) }
+                                                    .weight(1f)
+                                                    .height(46.dp)
+                                                    .clickable(onClick = onPickAlbum)
                                             ) {
-                                                if (item.thumbnail != null) {
-                                                    Image(
-                                                        bitmap = item.thumbnail,
-                                                        contentDescription = null,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .padding(3.dp)
-                                                        .size(18.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color.Black.copy(alpha = 0.72f))
-                                                        .clickable { onRemovePhoto(item.id) },
-                                                    contentAlignment = Alignment.Center
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = strings.closeAction,
-                                                        tint = TextPrimary,
-                                                        modifier = Modifier.size(11.dp)
+                                                        imageVector = Icons.Rounded.FolderOpen,
+                                                        contentDescription = null,
+                                                        tint = accent,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                    Text(
+                                                        text = strings.photoPickAlbumBtn,
+                                                        color = accent,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
                                         }
                                     }
 
-                                    if (photoItems.isEmpty()) {
+                                    if (albumInfo != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = SurfaceCard,
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.FolderOpen,
+                                                    contentDescription = null,
+                                                    tint = accent,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = albumInfo.displayName,
+                                                        color = TextPrimary,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = String.format(
+                                                            Locale.US,
+                                                            strings.photoAlbumCountFormat,
+                                                            albumInfo.photoCount
+                                                        ),
+                                                        color = TextSecondary,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                                if (albumInfo.photoCount > 1) {
+                                                    IconButton(
+                                                        onClick = onNextPhoto,
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.SkipNext,
+                                                            contentDescription = strings.photoAlbumNextBtn,
+                                                            tint = accent,
+                                                            modifier = Modifier.size(19.dp)
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = onClearAlbum,
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = strings.closeAction,
+                                                        tint = TextSecondary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else if (photoItems.isNotEmpty()) {
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            items(
+                                                items = photoItems,
+                                                key = { it.id }
+                                            ) { item ->
+                                                val isSelected = item.id == activePhotoId
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = 74.dp, height = 52.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .border(
+                                                            width = if (isSelected) 2.dp else 1.dp,
+                                                            color = if (isSelected) accent else SurfaceCardBorder,
+                                                            shape = RoundedCornerShape(12.dp)
+                                                        )
+                                                        .clickable { onSelectPhoto(item.id) }
+                                                ) {
+                                                    if (item.thumbnail != null) {
+                                                        Image(
+                                                            bitmap = item.thumbnail,
+                                                            contentDescription = null,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(3.dp)
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color.Black.copy(alpha = 0.72f))
+                                                            .clickable { onRemovePhoto(item.id) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = strings.closeAction,
+                                                            tint = TextPrimary,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    val totalPhotosCount = albumInfo?.photoCount ?: photoItems.size
+                                    if (totalPhotosCount == 0) {
                                         Text(
                                             text = strings.photoEmptyHint,
                                             color = TextSecondary,
@@ -679,16 +818,18 @@ fun StandBySettingsOverlay(
                                             lineHeight = 16.sp
                                         )
                                     } else {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.End
-                                        ) {
-                                            TextButton(onClick = onClearPhotos) {
-                                                Text(
-                                                    text = strings.photoClearBtn,
-                                                    color = TextSecondary,
-                                                    fontSize = 11.sp
-                                                )
+                                        if (albumInfo == null) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End
+                                            ) {
+                                                TextButton(onClick = onClearPhotos) {
+                                                    Text(
+                                                        text = strings.photoClearBtn,
+                                                        color = TextSecondary,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
                                             }
                                         }
 
@@ -741,33 +882,51 @@ fun StandBySettingsOverlay(
                                             )
                                         }
 
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
+                                        if (totalPhotosCount > 1) {
+                                            SettingToggleRow(
+                                                title = strings.photoShuffleTitle,
+                                                subtitle = strings.photoShuffleSubtitle,
+                                                checked = settings.photoShuffle,
+                                                accent = accent,
+                                                onCheckedChange = { enabled ->
+                                                    onUpdateSettings { it.copy(photoShuffle = enabled) }
+                                                }
+                                            )
+                                        }
+
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(
                                                 text = strings.photoIntervalLabel,
                                                 color = TextPrimary,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium
                                             )
-                                            MinimalSegmentedTabs(
-                                                labels = PHOTO_INTERVAL_OPTIONS.map { mins ->
-                                                    if (mins == 0) {
-                                                        strings.photoIntervalOff
-                                                    } else {
-                                                        strings.photoIntervalMinFormat.format(mins)
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                            ) {
+                                                MinimalSegmentedTabs(
+                                                    labels = PHOTO_INTERVAL_OPTIONS.map { mins ->
+                                                        if (mins == 0) {
+                                                            strings.photoIntervalOff
+                                                        } else {
+                                                            String.format(
+                                                                Locale.US,
+                                                                strings.photoIntervalMinFormat,
+                                                                mins
+                                                            )
+                                                        }
+                                                    },
+                                                    selectedIndex = PHOTO_INTERVAL_OPTIONS.indexOf(settings.photoIntervalMinutes)
+                                                        .coerceAtLeast(0),
+                                                    accent = accent,
+                                                    onSelect = { idx ->
+                                                        val mins = PHOTO_INTERVAL_OPTIONS.getOrElse(idx) { 15 }
+                                                        onUpdateSettings { it.copy(photoIntervalMinutes = mins) }
                                                     }
-                                                },
-                                                selectedIndex = PHOTO_INTERVAL_OPTIONS.indexOf(settings.photoIntervalMinutes)
-                                                    .coerceAtLeast(0),
-                                                accent = accent,
-                                                onSelect = { idx ->
-                                                    val mins = PHOTO_INTERVAL_OPTIONS.getOrElse(idx) { 15 }
-                                                    onUpdateSettings { it.copy(photoIntervalMinutes = mins) }
-                                                }
-                                            )
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -829,12 +988,129 @@ fun StandBySettingsOverlay(
                     SettingToggleRow(
                         title = strings.nightModeTitle,
                         subtitle = strings.nightModeSubtitle,
-                        checked = settings.nightMode,
+                        checked = isNightActive,
                         accent = accent,
-                        onCheckedChange = { enabled ->
-                            onUpdateSettings { it.copy(nightMode = enabled) }
-                        }
+                        onCheckedChange = onToggleNightMode
                     )
+
+                    AnimatedVisibility(
+                        visible = isNightActive || settings.nightMode || settings.autoNightScheduleEnabled
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = strings.nightTintLabel,
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                val activeNightLabel = when {
+                                    previewNightTintColor != null || settings.customNightTintArgb != null -> {
+                                        val tintHex = AmoledColorSpectrum.formatHex(
+                                            (effectiveNightTint ?: NightRedPrimary).toArgb()
+                                        )
+                                        "${strings.colorCustomPrefix} • $tintHex"
+                                    }
+                                    else -> strings.nightTintLabel(settings.nightTintPreset)
+                                }
+                                Text(
+                                    text = activeNightLabel,
+                                    color = effectiveNightTint ?: accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            val nightRows = remember { NightTintPreset.entries.chunked(3) }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                nightRows.forEach { rowPresets ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowPresets.forEach { preset ->
+                                            val selected = settings.customNightTintArgb == null &&
+                                                previewNightTintColor == null &&
+                                                settings.nightTintPreset == preset
+                                            val chipHighlight = preset.primary ?: accent
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable {
+                                                        onPreviewNightTint(null)
+                                                        onUpdateSettings {
+                                                            it.copy(
+                                                                nightTintPreset = preset,
+                                                                customNightTintArgb = null
+                                                            )
+                                                        }
+                                                    },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (selected) chipHighlight.copy(alpha = 0.14f) else SurfaceCard,
+                                                border = BorderStroke(
+                                                    width = if (selected) 1.6.dp else 1.dp,
+                                                    color = if (selected) chipHighlight else SurfaceCardBorder
+                                                )
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(10.dp)
+                                                            .clip(CircleShape)
+                                                            .background(preset.primary ?: accent)
+                                                            .then(
+                                                                if (preset == NightTintPreset.OWN_COLORS) {
+                                                                    Modifier.border(1.5.dp, TextPrimary, CircleShape)
+                                                                } else {
+                                                                    Modifier
+                                                                }
+                                                            )
+                                                    )
+                                                    Text(
+                                                        text = strings.nightTintLabel(preset),
+                                                        color = if (selected) chipHighlight else TextSecondary,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SilkHueSpectrumBar(
+                                hueDegrees = localNightHue,
+                                hintText = strings.nightTintSpectrumHint,
+                                isCustomActive = settings.customNightTintArgb != null || previewNightTintColor != null,
+                                isNightSpectrum = true,
+                                onHueChanged = { newHue ->
+                                    localNightHue = newHue
+                                    onPreviewNightTint(AmoledColorSpectrum.nightColorFromHue(newHue))
+                                },
+                                onHueFinished = { finalHue ->
+                                    val finalColor = AmoledColorSpectrum.nightColorFromHue(finalHue)
+                                    onPreviewNightTint(null)
+                                    onUpdateSettings { it.copy(customNightTintArgb = finalColor.toArgb()) }
+                                }
+                            )
+                        }
+                    }
 
                     val scheduleStartText = ClockTicker.formatMinuteOfDay(
                         minuteOfDay = settings.nightScheduleStartMinutes,
@@ -1321,7 +1597,10 @@ private fun SetupActionCard(
                         text = title,
                         color = TextPrimary,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -1332,6 +1611,8 @@ private fun SetupActionCard(
                             color = badgeColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -1513,18 +1794,20 @@ private fun SilkHueSpectrumBar(
     hintText: String,
     isCustomActive: Boolean,
     isDarkSpectrum: Boolean = false,
+    isNightSpectrum: Boolean = false,
     onHueChanged: (Float) -> Unit,
     onHueFinished: (Float) -> Unit
 ) {
     val latestOnHueChanged by rememberUpdatedState(onHueChanged)
     val latestOnHueFinished by rememberUpdatedState(onHueFinished)
     val latestHueDegrees by rememberUpdatedState(hueDegrees)
-    val spectrumColors = remember(isDarkSpectrum) {
+    val spectrumColors = remember(isDarkSpectrum, isNightSpectrum) {
         List(13) { idx ->
-            if (isDarkSpectrum) {
-                AmoledColorSpectrum.darkBackgroundFromHue(idx * 30f)
-            } else {
-                AmoledColorSpectrum.colorFromHue(idx * 30f)
+            val h = idx * 30f
+            when {
+                isDarkSpectrum -> AmoledColorSpectrum.darkBackgroundFromHue(h)
+                isNightSpectrum -> AmoledColorSpectrum.nightColorFromHue(h)
+                else -> AmoledColorSpectrum.colorFromHue(h)
             }
         }
     }
@@ -1543,14 +1826,14 @@ private fun SilkHueSpectrumBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(34.dp)
-                .pointerInput(isDarkSpectrum) {
+                .pointerInput(isDarkSpectrum, isNightSpectrum) {
                     detectTapGestures { offset ->
                         val hue = ((offset.x / size.width.coerceAtLeast(1)) * 360f).coerceIn(0f, 359.9f)
                         latestOnHueChanged(hue)
                         latestOnHueFinished(hue)
                     }
                 }
-                .pointerInput(isDarkSpectrum) {
+                .pointerInput(isDarkSpectrum, isNightSpectrum) {
                     var lastHue = latestHueDegrees
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
@@ -1584,10 +1867,10 @@ private fun SilkHueSpectrumBar(
                     style = Stroke(width = 1.dp.toPx())
                 )
                 val thumbX = ((hueDegrees / 360f).coerceIn(0f, 1f) * (size.width - r * 2f)) + r
-                val thumbColor = if (isDarkSpectrum) {
-                    AmoledColorSpectrum.darkBackgroundFromHue(hueDegrees)
-                } else {
-                    AmoledColorSpectrum.colorFromHue(hueDegrees)
+                val thumbColor = when {
+                    isDarkSpectrum -> AmoledColorSpectrum.darkBackgroundFromHue(hueDegrees)
+                    isNightSpectrum -> AmoledColorSpectrum.nightColorFromHue(hueDegrees)
+                    else -> AmoledColorSpectrum.colorFromHue(hueDegrees)
                 }
                 drawCircle(
                     color = AmoledBlack,

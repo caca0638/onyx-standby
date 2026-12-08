@@ -13,6 +13,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -31,12 +33,14 @@ import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandByPreferences
 import com.standby.amoled.media.MediaPlaybackMonitor
 import com.standby.amoled.system.AppUpdateManager
+import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.OrientationClassifier
 import com.standby.amoled.system.StandByAutoTriggerService
 import com.standby.amoled.system.StandByRuntimeState
 import com.standby.amoled.system.WindowDisplayHelper
 import com.standby.amoled.ui.standby.StandByScreen
 import com.standby.amoled.ui.theme.AMOLEDStandByTheme
+import java.time.LocalDateTime
 
 class MainActivity : ComponentActivity() {
 
@@ -47,7 +51,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var sensorManager: SensorManager
 
     private val photoPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(PhotoThemeStore.MAX_PHOTOS)
+        ActivityResultContracts.PickMultipleVisualMedia(resolvePickerMaxItems())
     ) { uris ->
         handlePickedPhotoUris(uris)
     }
@@ -56,6 +60,39 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         handlePickedPhotoUris(uris)
+    }
+
+    private val albumTreePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null && ::photoStore.isInitialized) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val folderName = runCatching {
+                DocumentsContract.getTreeDocumentId(treeUri)
+                    .substringAfterLast(':')
+                    .substringAfterLast('/')
+            }.getOrDefault("").ifBlank { "Album" }
+            photoStore.selectAlbumTree(treeUri, folderName) { count ->
+                if (count > 0) {
+                    preferences.update { it.copy(backgroundMode = BackgroundMode.PHOTO) }
+                }
+            }
+        }
+    }
+
+    private fun resolvePickerMaxItems(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { MediaStore.getPickImagesMaxLimit() }
+                .getOrDefault(PhotoThemeStore.MAX_PHOTOS)
+                .coerceIn(2, PhotoThemeStore.MAX_PHOTOS)
+        } else {
+            PhotoThemeStore.MAX_PHOTOS
+        }
     }
 
     private fun handlePickedPhotoUris(uris: List<Uri>) {
@@ -223,13 +260,20 @@ class MainActivity : ComponentActivity() {
                     aodSessionToken = aodSessionToken,
                     onExitSession = { dismissAodSession() },
                     onPickPhotos = {
-                        val launchedModern = runCatching {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }.isSuccess
-                        if (!launchedModern) {
-                            runCatching { documentPhotoPickerLauncher.launch(arrayOf("image/*")) }
+                        requestUnlockAndRun {
+                            val launchedModern = runCatching {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }.isSuccess
+                            if (!launchedModern) {
+                                runCatching { documentPhotoPickerLauncher.launch(arrayOf("image/*")) }
+                            }
+                        }
+                    },
+                    onPickAlbum = {
+                        requestUnlockAndRun {
+                            runCatching { albumTreePickerLauncher.launch(null) }
                         }
                     },
                     onSettingsOpenChanged = { open ->
@@ -318,7 +362,20 @@ class MainActivity : ComponentActivity() {
         isAodSession = launchedAsAod
         if (launchedAsAod) {
             aodSessionToken++
-            applyWindowBrightness(preferences.settings.value.aodBrightnessLevel)
+            val s = preferences.settings.value
+            val now = LocalDateTime.now()
+            val isScheduledNight = s.autoNightScheduleEnabled && ClockTicker.isWithinNightSchedule(
+                currentMinuteOfDay = now.hour * 60 + now.minute,
+                startMinuteOfDay = s.nightScheduleStartMinutes,
+                endMinuteOfDay = s.nightScheduleEndMinutes
+            )
+            val isNightNow = s.nightMode || isScheduledNight
+            val initialBrightness = if (isNightNow) {
+                minOf(s.aodBrightnessLevel, 0.05f)
+            } else {
+                s.aodBrightnessLevel
+            }
+            applyWindowBrightness(initialBrightness)
         }
     }
 

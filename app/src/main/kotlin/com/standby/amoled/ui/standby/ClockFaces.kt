@@ -74,6 +74,7 @@ import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.NextAlarmState
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.ClockFonts
+import com.standby.amoled.ui.theme.NightPaletteHelper
 import com.standby.amoled.ui.theme.NightRedPrimary
 import com.standby.amoled.ui.theme.NightRedSecondary
 import com.standby.amoled.ui.theme.NightRedSurface
@@ -1599,21 +1600,35 @@ fun ClockStylePreviewCard(
     selected: Boolean,
     accent: Color,
     clockColor: Color = TextPrimary,
+    nightTint: Color? = NightRedPrimary,
     isNight: Boolean,
     use24Hour: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val previewPalette = remember(accent, clockColor, isNight) {
-        if (isNight) {
+    val previewPalette = remember(accent, clockColor, isNight, nightTint) {
+        if (isNight && nightTint != null) {
+            val sec = NightPaletteHelper.secondaryFrom(nightTint)
             StandByPalette(
-                primaryText = NightRedPrimary,
-                secondaryText = NightRedSecondary,
-                accent = NightRedPrimary,
-                cardBg = NightRedSurface,
-                cardBorder = NightRedSecondary.copy(alpha = 0.35f),
-                chargingColor = NightRedPrimary,
-                isNight = true
+                primaryText = nightTint,
+                secondaryText = sec,
+                accent = nightTint,
+                cardBg = NightPaletteHelper.surfaceFrom(nightTint),
+                cardBorder = sec.copy(alpha = 0.35f),
+                chargingColor = nightTint,
+                isNight = true,
+                nightTint = nightTint
+            )
+        } else if (isNight) {
+            StandByPalette(
+                primaryText = NightPaletteHelper.dimOwnColor(clockColor),
+                secondaryText = Color(0xFF6B707A),
+                accent = NightPaletteHelper.dimOwnColor(accent),
+                cardBg = Color(0xFF0A0A0D),
+                cardBorder = Color(0xFF1E1E26),
+                chargingColor = NightPaletteHelper.dimOwnColor(Color(0xFF30D158)),
+                isNight = true,
+                nightTint = null
             )
         } else {
             StandByPalette(
@@ -1707,13 +1722,20 @@ fun AlarmPill(
     use24Hour: Boolean,
     clockState: State<LocalDateTime>,
     palette: StandByPalette,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val triggerMs = alarm.triggerTimeMs ?: return
-    val currentMinuteKey = clockState.value.minute + clockState.value.hour * 60 + clockState.value.dayOfYear * 1440
+    var cachedTime by remember { mutableStateOf(clockState.value) }
+    val now = if (isActive) {
+        clockState.value.also { cachedTime = it }
+    } else {
+        cachedTime
+    }
+    val currentMinuteKey = now.minute + now.hour * 60 + now.dayOfYear * 1440
     val formatted = remember(triggerMs, use24Hour, currentMinuteKey, strings.language) {
-        val nowMs = clockState.value.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val nowMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         AlarmMonitor.formatAlarmLabel(
             triggerTimeMs = triggerMs,
             nowMs = nowMs,
@@ -1762,10 +1784,16 @@ fun WhisperMinimalStatusStrip(
     alarm: NextAlarmState,
     use24Hour: Boolean,
     palette: StandByPalette,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val now = clockState.value
+    var cachedTime by remember { mutableStateOf(clockState.value) }
+    val now = if (isActive) {
+        clockState.value.also { cachedTime = it }
+    } else {
+        cachedTime
+    }
     val dateUpper = remember(now.toLocalDate(), strings.language) {
         val formatter = AppStringsProvider.fullDateFormatter(strings.language)
         now.format(formatter).uppercase(strings.language.locale)

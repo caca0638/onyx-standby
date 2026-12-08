@@ -19,7 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,10 +87,16 @@ fun MinimalCalendarCard(
     isAodDimmed: Boolean,
     hasMediaPermission: Boolean,
     onRequestPermission: () -> Unit,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val today = clockState.value.toLocalDate()
+    var cachedDate by remember { mutableStateOf(clockState.value.toLocalDate()) }
+    val today = if (isActive) {
+        clockState.value.toLocalDate().also { cachedDate = it }
+    } else {
+        cachedDate
+    }
     val locale = strings.language.locale
 
     val grid = remember(today.year, today.monthValue, strings.language) {

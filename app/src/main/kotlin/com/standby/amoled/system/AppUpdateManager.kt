@@ -29,6 +29,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 
 @Immutable
 data class UpdateReleaseInfo(
@@ -254,7 +255,7 @@ class AppUpdateManager(context: Context) {
                             output.flush()
                         }
                     }
-                    digest.digest().joinToString("") { "%02x".format(it) }
+                    digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
                 } finally {
                     conn.disconnect()
                 }
