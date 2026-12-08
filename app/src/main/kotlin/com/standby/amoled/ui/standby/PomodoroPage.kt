@@ -75,6 +75,7 @@ fun PomodoroPage(
     isLandscape: Boolean,
     isAodDimmed: Boolean,
     isPageActive: Boolean,
+    isClockVisible: Boolean = isPageActive,
     onStateChange: (PomodoroState) -> Unit
 ) {
     val strings = LocalStrings.current
@@ -161,7 +162,8 @@ fun PomodoroPage(
                         digitSize = metrics.spotlightClockSp.sp,
                         showDate = false,
                         showSeconds = false,
-                        centered = false
+                        centered = false,
+                        isActive = isClockVisible
                     )
                 }
 

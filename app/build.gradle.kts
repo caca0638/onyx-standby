@@ -34,8 +34,8 @@ android {
         applicationId = "com.standby.amoled"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "2.4.0"
+        versionCode = 13
+        versionName = "2.4.1"
     }
 
     signingConfigs {

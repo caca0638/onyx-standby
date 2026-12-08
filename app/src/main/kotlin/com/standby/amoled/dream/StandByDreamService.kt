@@ -1,5 +1,6 @@
 package com.standby.amoled.dream
 
+import android.os.Build
 import android.service.dreams.DreamService
 import android.view.WindowManager
 import androidx.compose.ui.platform.ComposeView
@@ -69,6 +70,17 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
         window?.let { win ->
             WindowCompat.setDecorFitsSystemWindows(win, false)
             win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                win.attributes = win.attributes.apply {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                win.attributes = win.attributes.apply {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
             WindowDisplayHelper.applyLowRefreshRate(win)
             WindowInsetsControllerCompat(win, win.decorView).apply {
                 hide(WindowInsetsCompat.Type.systemBars())

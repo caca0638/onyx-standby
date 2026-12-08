@@ -74,6 +74,10 @@ import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.NextAlarmState
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.ClockFonts
+import com.standby.amoled.ui.theme.NightRedPrimary
+import com.standby.amoled.ui.theme.NightRedSecondary
+import com.standby.amoled.ui.theme.NightRedSurface
+import com.standby.amoled.ui.theme.TextPrimary
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.PI
@@ -1594,25 +1598,26 @@ fun ClockStylePreviewCard(
     style: ClockStyle,
     selected: Boolean,
     accent: Color,
+    clockColor: Color = TextPrimary,
     isNight: Boolean,
     use24Hour: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val previewPalette = remember(accent, isNight) {
+    val previewPalette = remember(accent, clockColor, isNight) {
         if (isNight) {
             StandByPalette(
-                primaryText = Color(0xFFFF3B30),
-                secondaryText = Color(0xFFA8201A),
-                accent = Color(0xFFFF3B30),
-                cardBg = Color(0xFF140505),
-                cardBorder = Color(0xFF5A1612),
-                chargingColor = Color(0xFFFF3B30),
+                primaryText = NightRedPrimary,
+                secondaryText = NightRedSecondary,
+                accent = NightRedPrimary,
+                cardBg = NightRedSurface,
+                cardBorder = NightRedSecondary.copy(alpha = 0.35f),
+                chargingColor = NightRedPrimary,
                 isNight = true
             )
         } else {
             StandByPalette(
-                primaryText = Color(0xFFF5F5F7),
+                primaryText = clockColor,
                 secondaryText = Color(0xFF8E8E93),
                 accent = accent,
                 cardBg = Color(0xFF141419),
@@ -1792,7 +1797,9 @@ fun WhisperMinimalStatusStrip(
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.8.sp,
             style = if (palette.hasPhotoBackground) TextStyle(shadow = PhotoSubtleShadow) else TextStyle.Default,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
 
         Text(

@@ -1,5 +1,7 @@
 package com.standby.amoled.system
 
+import java.util.Locale
+
 /**
  * Pure scheduling rules for the StandBy/AOD digital clock loop.
  * Avoids per-second wakeups and recompositions whenever seconds are not visibly displayed.
@@ -65,14 +67,14 @@ object ClockTicker {
         val hour24 = normalized / 60
         val minute = normalized % 60
         return if (use24Hour) {
-            "%02d:%02d".format(hour24, minute)
+            String.format(Locale.US, "%02d:%02d", hour24, minute)
         } else {
             val hour12 = when (val mod = hour24 % 12) {
                 0 -> 12
                 else -> mod
             }
             val suffix = if (hour24 < 12) amLabel else pmLabel
-            "%d:%02d %s".format(hour12, minute, suffix)
+            String.format(Locale.US, "%d:%02d %s", hour12, minute, suffix)
         }
     }
 

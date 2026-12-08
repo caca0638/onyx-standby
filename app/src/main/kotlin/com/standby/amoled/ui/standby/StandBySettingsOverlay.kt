@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,12 +87,14 @@ import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.system.AppUpdateUiState
 import com.standby.amoled.system.ClockTicker
+import com.standby.amoled.system.UpdateErrorKind
 import com.standby.amoled.system.UpdateReleaseInfo
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.AmoledBlack
 import com.standby.amoled.ui.theme.AmoledColorSpectrum
 import com.standby.amoled.ui.theme.BackgroundPreset
 import com.standby.amoled.ui.theme.ChargingGreen
+import com.standby.amoled.ui.theme.NightRedPrimary
 import com.standby.amoled.ui.theme.SurfaceCard
 import com.standby.amoled.ui.theme.SurfaceCardBorder
 import com.standby.amoled.ui.theme.SurfaceDark
@@ -146,6 +149,7 @@ fun StandBySettingsOverlay(
     onPreviewAccent: (Color?) -> Unit = {},
     onPreviewClockColor: (Color?) -> Unit = {},
     onPreviewBackground: (Color?) -> Unit = {},
+    onPreviewPhotoScrim: (Float?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -314,6 +318,7 @@ fun StandBySettingsOverlay(
                                                 style = style,
                                                 selected = settings.clockStyle == style,
                                                 accent = accent,
+                                                clockColor = effectiveClockColor,
                                                 isNight = isNightActive,
                                                 use24Hour = settings.use24Hour,
                                                 onClick = {
@@ -383,6 +388,15 @@ fun StandBySettingsOverlay(
                             onSelect = { selectedColorTab = it }
                         )
 
+                        if (isNightActive) {
+                            Text(
+                                text = strings.colorNightOverrideHint,
+                                color = NightRedPrimary.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+
                         when (selectedColorTab) {
                             0 -> {
                                 // Tab 0: Accent Color (12 silk tones + 360° custom spectrum)
@@ -395,7 +409,11 @@ fun StandBySettingsOverlay(
                                     onSelectPreset = { preset ->
                                         onPreviewAccent(null)
                                         onUpdateSettings {
-                                            it.copy(accentPreset = preset, customAccentArgb = null)
+                                            it.copy(
+                                                accentPreset = preset,
+                                                customAccentArgb = null,
+                                                photoAutoColor = false
+                                            )
                                         }
                                     }
                                 )
@@ -410,7 +428,12 @@ fun StandBySettingsOverlay(
                                     onHueFinished = { finalHue ->
                                         val finalColor = AmoledColorSpectrum.colorFromHue(finalHue)
                                         onPreviewAccent(null)
-                                        onUpdateSettings { it.copy(customAccentArgb = finalColor.toArgb()) }
+                                        onUpdateSettings {
+                                            it.copy(
+                                                customAccentArgb = finalColor.toArgb(),
+                                                photoAutoColor = false
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -437,7 +460,12 @@ fun StandBySettingsOverlay(
                                         ),
                                         modifier = Modifier.clickable {
                                             onPreviewClockColor(null)
-                                            onUpdateSettings { it.copy(clockTextColorArgb = null) }
+                                            onUpdateSettings {
+                                                it.copy(
+                                                    clockTextColorArgb = null,
+                                                    photoAutoColor = false
+                                                )
+                                            }
                                         }
                                     ) {
                                         Text(
@@ -455,7 +483,10 @@ fun StandBySettingsOverlay(
                                     onSelectPreset = { preset ->
                                         onPreviewClockColor(null)
                                         onUpdateSettings {
-                                            it.copy(clockTextColorArgb = preset.color.toArgb())
+                                            it.copy(
+                                                clockTextColorArgb = preset.color.toArgb(),
+                                                photoAutoColor = false
+                                            )
                                         }
                                     }
                                 )
@@ -471,7 +502,12 @@ fun StandBySettingsOverlay(
                                     onHueFinished = { finalHue ->
                                         val finalColor = AmoledColorSpectrum.colorFromHue(finalHue)
                                         onPreviewClockColor(null)
-                                        onUpdateSettings { it.copy(clockTextColorArgb = finalColor.toArgb()) }
+                                        onUpdateSettings {
+                                            it.copy(
+                                                clockTextColorArgb = finalColor.toArgb(),
+                                                photoAutoColor = false
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -690,7 +726,11 @@ fun StandBySettingsOverlay(
                                                 onValueChange = { value ->
                                                     val clamped = value.coerceIn(PHOTO_SCRIM_MIN, PHOTO_SCRIM_MAX)
                                                     localPhotoScrim = clamped
-                                                    onUpdateSettings { it.copy(photoScrimAlpha = clamped) }
+                                                    onPreviewPhotoScrim(clamped)
+                                                },
+                                                onValueChangeFinished = {
+                                                    onPreviewPhotoScrim(null)
+                                                    onUpdateSettings { it.copy(photoScrimAlpha = localPhotoScrim) }
                                                 },
                                                 valueRange = PHOTO_SCRIM_MIN..PHOTO_SCRIM_MAX,
                                                 colors = SliderDefaults.colors(
@@ -1154,11 +1194,15 @@ fun StandBySettingsOverlay(
 
                     if (onCheckUpdates != null) {
                         val availableRelease = (updateState as? AppUpdateUiState.Available)?.release
-                        val versionDisplay = currentAppVersion.ifBlank { "2.4.0" }
+                        val versionDisplay = currentAppVersion.ifBlank { "–" }
                         val updateSubtitle = when (updateState) {
                             is AppUpdateUiState.Checking -> strings.updateCheckingLabel
                             is AppUpdateUiState.UpToDate -> strings.updateUpToDateLabel
-                            is AppUpdateUiState.Error -> strings.updateErrorNetwork
+                            is AppUpdateUiState.Error -> when (updateState.messageKey) {
+                                UpdateErrorKind.NETWORK -> strings.updateErrorNetwork
+                                UpdateErrorKind.VERIFICATION_FAILED -> strings.updateErrorVerify
+                                UpdateErrorKind.INSTALL_FAILED -> strings.updateErrorInstall
+                            }
                             is AppUpdateUiState.Available -> "${strings.updateDialogTitle} (v${updateState.release.versionName})"
                             else -> String.format(strings.updateCardSubtitleFormat, versionDisplay)
                         }
@@ -1169,7 +1213,7 @@ fun StandBySettingsOverlay(
                             )
                             is AppUpdateUiState.UpToDate -> strings.updateUpToDateLabel
                             is AppUpdateUiState.Checking -> strings.updateCheckingLabel
-                            else -> "v$versionDisplay"
+                            else -> if (currentAppVersion.isNotBlank()) "v$currentAppVersion" else "–"
                         }
                         val updateBadgeColor = when (updateState) {
                             is AppUpdateUiState.Available -> AccentPreset.AMBER.color
@@ -1472,6 +1516,9 @@ private fun SilkHueSpectrumBar(
     onHueChanged: (Float) -> Unit,
     onHueFinished: (Float) -> Unit
 ) {
+    val latestOnHueChanged by rememberUpdatedState(onHueChanged)
+    val latestOnHueFinished by rememberUpdatedState(onHueFinished)
+    val latestHueDegrees by rememberUpdatedState(hueDegrees)
     val spectrumColors = remember(isDarkSpectrum) {
         List(13) { idx ->
             if (isDarkSpectrum) {
@@ -1496,27 +1543,27 @@ private fun SilkHueSpectrumBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(34.dp)
-                .pointerInput(Unit) {
+                .pointerInput(isDarkSpectrum) {
                     detectTapGestures { offset ->
                         val hue = ((offset.x / size.width.coerceAtLeast(1)) * 360f).coerceIn(0f, 359.9f)
-                        onHueChanged(hue)
-                        onHueFinished(hue)
+                        latestOnHueChanged(hue)
+                        latestOnHueFinished(hue)
                     }
                 }
-                .pointerInput(Unit) {
-                    var lastHue = hueDegrees
+                .pointerInput(isDarkSpectrum) {
+                    var lastHue = latestHueDegrees
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             lastHue = ((offset.x / size.width.coerceAtLeast(1)) * 360f).coerceIn(0f, 359.9f)
-                            onHueChanged(lastHue)
+                            latestOnHueChanged(lastHue)
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
                             lastHue = ((change.position.x / size.width.coerceAtLeast(1)) * 360f).coerceIn(0f, 359.9f)
-                            onHueChanged(lastHue)
+                            latestOnHueChanged(lastHue)
                         },
-                        onDragEnd = { onHueFinished(lastHue) },
-                        onDragCancel = { onHueFinished(lastHue) }
+                        onDragEnd = { latestOnHueFinished(lastHue) },
+                        onDragCancel = { latestOnHueFinished(lastHue) }
                     )
                 },
             contentAlignment = Alignment.Center

@@ -88,6 +88,29 @@
 
 ---
 
+## Troubleshooting (All Android Brands)
+
+- **Notification Access toggle is greyed out ("Restricted Settings", Android 13–16):**
+  Android locks Notification Access for sideloaded APKs until approved once.
+  - **Stock Android / Pixel / Samsung One UI:** *Phone Settings → Apps → Onyx StandBy → tap **⋮** (top-right) → **Allow restricted settings**.*
+  - **Xiaomi / POCO / Redmi (MIUI 14 & HyperOS):** *Settings → Apps → Manage apps → Onyx StandBy → scroll to the **bottom** → **Allow restricted settings**.*
+
+- **Auto-AOD does not open over the Lock Screen (by brand):**
+  - **Xiaomi / POCO / Redmi (MIUI 14 / HyperOS):** In App Info, enable **Autostart**, open **Other permissions** and allow **Show on Lock screen** + **Display pop-up windows while running in the background**, and set **Battery saver** to **No restrictions**. If your device wakes the standard lock screen instead when picked up, turn off *Lock screen → Raise to wake*.
+  - **Samsung (One UI):** Exclude Onyx StandBy from *Sleeping / Deep sleeping apps* (set battery to **Unrestricted**). When installing APKs outside Play Store, allow the installer if **Auto Blocker** prompts. Optionally automate via *Modes and Routines* or Android *Screen saver*.
+  - **OnePlus / Oppo / Realme (OxygenOS / ColorOS):** In App Info → Battery usage, enable **Allow auto-launch** and **Allow background activity**, and lock the app in Recents if aggressive RAM cleanup kills the listener.
+  - **Vivo / iQOO (FuntouchOS / OriginOS):** Enable **Autostart**, **Allow high background power consumption**, and **Display pop-up window while running in background**.
+  - **Honor / Huawei (MagicOS / EMUI):** *Settings → Battery → App launch → Onyx StandBy* → switch to **Manage manually** and enable **Auto-launch**, **Secondary launch**, and **Run in background**.
+
+- **Play Protect, SHA-256 & "App not installed as package appears to be invalid" (Signature Mismatch):**
+  - Every official release ships with a **`SHA256SUMS.txt`** checksum that the built-in updater verifies automatically before opening Android's installer.
+  - Android only allows in-place upgrades (`adb install -r` or APK updates) when both APKs share the same signing certificate. If you previously installed a local debug/self-built APK, uninstall it once before installing the signed official GitHub Release APK.
+
+- **LCD vs AMOLED Displays:**
+  - Onyx StandBy runs smoothly on all **Android 8.0–16** phones (both **AMOLED/OLED** and **LCD**). True pixel-off `#000000` power savings apply specifically to **OLED/AMOLED** panels; on LCD phones the screen remains softly backlit at your chosen AOD brightness ceiling.
+
+---
+
 ## Building & Release Signing
 
 Requirements: **JDK 17**, **Android SDK 36** (`minSdk 26`, `targetSdk 36`).

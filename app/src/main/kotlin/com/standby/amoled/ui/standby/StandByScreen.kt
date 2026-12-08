@@ -165,6 +165,8 @@ fun StandByScreen(
     var previewAccentOverride by remember { mutableStateOf<Color?>(null) }
     var previewClockColorOverride by remember { mutableStateOf<Color?>(null) }
     var previewBackgroundOverride by remember { mutableStateOf<Color?>(null) }
+    var previewPhotoScrimOverride by remember { mutableStateOf<Float?>(null) }
+    var appliedWindowBrightness by remember { mutableStateOf<Float?>(null) }
     var brightnessHudPercent by remember { mutableStateOf<Int?>(null) }
     var brightnessHudTrigger by remember { mutableIntStateOf(0) }
     var styleToastLabel by remember { mutableStateOf<String?>(null) }
@@ -253,6 +255,8 @@ fun StandByScreen(
             previewAccentOverride = null
             previewClockColorOverride = null
             previewBackgroundOverride = null
+            previewPhotoScrimOverride = null
+            appliedWindowBrightness = null
             brightnessHudPercent = null
             styleToastLabel = null
         }
@@ -264,6 +268,7 @@ fun StandByScreen(
             previewAccentOverride = null
             previewClockColorOverride = null
             previewBackgroundOverride = null
+            previewPhotoScrimOverride = null
         }
         onSettingsOpenChanged(hasActiveOverlay)
     }
@@ -317,14 +322,14 @@ fun StandByScreen(
         label = "aodContentAlpha"
     )
 
-    var appliedWindowBrightness by remember { mutableStateOf<Float?>(null) }
-
     // Keep brightness synchronized with settings, Night Mode 2.0 (9% ceiling), AOD Dim Mode, and live slider/gesture preview
     LaunchedEffect(
         settings.brightnessLevel,
         settings.aodBrightnessLevel,
         effectiveNightMode,
         isAodDimmed,
+        isAodSession,
+        aodSessionToken,
         previewBrightnessOverride
     ) {
         val target = previewBrightnessOverride ?: when {
@@ -373,14 +378,15 @@ fun StandByScreen(
                 Lifecycle.Event.ON_RESUME -> {
                     isLifecycleResumed = true
                     preferences.reload()
+                    val latestSettings = preferences.settings.value
                     mediaMonitor.refresh()
                     NotificationBadgeStore.setUiVisible(true)
                     val nowTime = LocalDateTime.now()
                     clockState.value = nowTime
                     val scheduled = ClockTicker.isWithinNightSchedule(
                         currentMinuteOfDay = nowTime.hour * 60 + nowTime.minute,
-                        startMinuteOfDay = settings.nightScheduleStartMinutes,
-                        endMinuteOfDay = settings.nightScheduleEndMinutes
+                        startMinuteOfDay = latestSettings.nightScheduleStartMinutes,
+                        endMinuteOfDay = latestSettings.nightScheduleEndMinutes
                     )
                     if (scheduled != isScheduledNightNow) {
                         isScheduledNightNow = scheduled
@@ -660,7 +666,8 @@ fun StandByScreen(
                     label = "photoCrossfade"
                 ) { frame ->
                     if (frame != null) {
-                        val baseScrim = settings.photoScrimAlpha + frame.harmony.recommendedScrimBoost
+                        val baseScrim = (previewPhotoScrimOverride ?: settings.photoScrimAlpha) +
+                            frame.harmony.recommendedScrimBoost
                         val effectiveScrim = if (effectiveNightMode) {
                             maxOf(baseScrim, 0.78f).coerceAtMost(0.92f)
                         } else {
@@ -788,6 +795,7 @@ fun StandByScreen(
                         isLandscape = isLandscape,
                         isAodDimmed = isAodDimmed,
                         isPageActive = isPageActive,
+                        isClockVisible = isClockVisible,
                         onPlayPause = onPlayPause,
                         onNext = onNext,
                         onPrevious = onPrevious,
@@ -803,6 +811,7 @@ fun StandByScreen(
                         isLandscape = isLandscape,
                         isAodDimmed = isAodDimmed,
                         isPageActive = isPageActive,
+                        isClockVisible = isClockVisible,
                         onStateChange = { pomodoroState = it }
                     )
                 }
@@ -1090,11 +1099,15 @@ fun StandByScreen(
                 onPreviewBackground = { color ->
                     previewBackgroundOverride = color
                 },
+                onPreviewPhotoScrim = { scrim ->
+                    previewPhotoScrimOverride = scrim
+                },
                 onDismiss = {
                     previewBrightnessOverride = null
                     previewAccentOverride = null
                     previewClockColorOverride = null
                     previewBackgroundOverride = null
+                    previewPhotoScrimOverride = null
                     showSettings = false
                     showHud = false
                 }
@@ -1150,6 +1163,7 @@ fun StandByScreen(
                     updateManager?.dismissPromptForSession()
                 },
                 onGrantInstallPermission = { updateManager?.openInstallPermissionSettings() },
+                onReopenInstaller = { updateManager?.reopenInstaller() },
                 onCancel = { updateManager?.cancelDownload() }
             )
         }
@@ -1474,7 +1488,8 @@ private fun GiantClockPage(
                 CompactNowPlayingPill(
                     media = media,
                     palette = palette,
-                    onPlayPause = onPlayPause
+                    onPlayPause = onPlayPause,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
             if (badges.items.isNotEmpty()) {

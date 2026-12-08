@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,6 +93,7 @@ import com.standby.amoled.ui.theme.TextPrimary
 import com.standby.amoled.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
+import java.util.Locale
 
 @Immutable
 data class StandByPalette(
@@ -320,10 +322,16 @@ fun DigitalClockBlock(
     showDate: Boolean = true,
     showSeconds: Boolean = settings.showSeconds,
     centered: Boolean = false,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val now = clockState.value
+    var cachedTime by remember { mutableStateOf(clockState.value) }
+    val now = if (isActive) {
+        clockState.value.also { cachedTime = it }
+    } else {
+        cachedTime
+    }
     val hour = if (settings.use24Hour) {
         now.hour
     } else {
@@ -451,10 +459,16 @@ private fun ClockColon(
 @Composable
 private fun CompactDateText(
     clockState: State<LocalDateTime>,
-    color: Color
+    color: Color,
+    isActive: Boolean = true
 ) {
     val strings = LocalStrings.current
-    val date = clockState.value.toLocalDate()
+    var cachedDate by remember { mutableStateOf(clockState.value.toLocalDate()) }
+    val date = if (isActive) {
+        clockState.value.toLocalDate().also { cachedDate = it }
+    } else {
+        cachedDate
+    }
     val compactDate = remember(date, strings.language) {
         val formatter = AppStringsProvider.shortDateFormatter(strings.language)
         date.format(formatter).replaceFirstChar { ch ->
@@ -867,6 +881,7 @@ fun CompactNowPlayingPill(
     modifier: Modifier = Modifier
 ) {
     if (!media.hasPermission || !media.hasActiveSession) return
+    val strings = LocalStrings.current
 
     Surface(
         modifier = modifier.clickable(onClick = onPlayPause),
@@ -887,7 +902,7 @@ fun CompactNowPlayingPill(
             )
             Text(
                 text = buildString {
-                    append(media.title)
+                    append(media.title.ifBlank { strings.unknownTrack })
                     if (media.artist.isNotBlank()) {
                         append(" • ")
                         append(media.artist)
@@ -914,12 +929,15 @@ fun MusicSpotlightPage(
     isLandscape: Boolean,
     isAodDimmed: Boolean = false,
     isPageActive: Boolean = true,
+    isClockVisible: Boolean = isPageActive,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
+    val displayTitle = media.title.ifBlank { strings.unknownTrack }
     if (!media.hasPermission || !media.hasActiveSession) {
         Box(
             modifier = modifier
@@ -990,11 +1008,13 @@ fun MusicSpotlightPage(
                             palette = palette,
                             digitSize = metrics.spotlightClockSp.sp,
                             showDate = false,
-                            showSeconds = false
+                            showSeconds = false,
+                            isActive = isClockVisible
                         )
                         CompactDateText(
                             clockState = clockState,
-                            color = palette.secondaryText
+                            color = palette.secondaryText,
+                            isActive = isClockVisible
                         )
                     }
                     BatteryPill(battery = battery, palette = palette, compact = true)
@@ -1002,7 +1022,6 @@ fun MusicSpotlightPage(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (media.appName.isNotBlank()) {
-                        val strings = LocalStrings.current
                         val appNameUpper = remember(media.appName, strings.language) {
                             media.appName.uppercase(strings.language.locale)
                         }
@@ -1015,7 +1034,7 @@ fun MusicSpotlightPage(
                         )
                     }
                     Text(
-                        text = media.title,
+                        text = displayTitle,
                         color = palette.primaryText,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -1071,7 +1090,8 @@ fun MusicSpotlightPage(
                     palette = palette,
                     digitSize = metrics.spotlightClockSp.sp,
                     showDate = false,
-                    showSeconds = false
+                    showSeconds = false,
+                    isActive = isClockVisible
                 )
                 BatteryPill(battery = battery, palette = palette, compact = true)
             }
@@ -1086,7 +1106,7 @@ fun MusicSpotlightPage(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = media.title,
+                    text = displayTitle,
                     color = palette.primaryText,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
@@ -1128,5 +1148,5 @@ private fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
-    return "%d:%02d".format(minutes, seconds)
+    return String.format(Locale.US, "%d:%02d", minutes, seconds)
 }

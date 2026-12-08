@@ -41,6 +41,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Locale
 
 class StandByLogicTest {
 
@@ -810,5 +811,32 @@ class StandByLogicTest {
         val sumsText = "$expectedHash  OnyxStandBy-v2.4.0.apk\n"
         assertEquals(expectedHash, AppUpdateManager.parseExpectedSha256(sumsText, "OnyxStandBy-v2.4.0.apk"))
         assertEquals(null, AppUpdateManager.parseExpectedSha256("not_a_hash  OnyxStandBy-v2.4.0.apk", "OnyxStandBy-v2.4.0.apk"))
+
+        // Cached APK retention policy: keep fresh downloads across OEM kill during permission grant
+        val nowMs = 1_750_000_000_000L
+        val oneHourAgo = nowMs - (60L * 60L * 1000L)
+        val oneMinAgo = nowMs - (60L * 1000L)
+        val twentyFiveHoursAgo = nowMs - (25L * 60L * 60L * 1000L)
+        assertFalse(AppUpdateManager.shouldDeleteCachedApk("OnyxStandBy-v2.4.2.apk", oneHourAgo, nowMs, "2.4.1"))
+        assertTrue(AppUpdateManager.shouldDeleteCachedApk("OnyxStandBy-v2.4.2.apk", twentyFiveHoursAgo, nowMs, "2.4.1"))
+        assertFalse(AppUpdateManager.shouldDeleteCachedApk("OnyxStandBy-v2.4.2.apk.part", oneMinAgo, nowMs, "2.4.1"))
+        assertTrue(AppUpdateManager.shouldDeleteCachedApk("OnyxStandBy-v2.4.2.apk.part", twentyFiveHoursAgo, nowMs, "2.4.1"))
+        assertTrue(AppUpdateManager.shouldDeleteCachedApk("OnyxStandBy-v2.4.1.apk", oneMinAgo, nowMs, "2.4.1"))
+        assertFalse(AppUpdateManager.shouldDeleteCachedApk("notes.txt", twentyFiveHoursAgo, nowMs, "2.4.1"))
+
+        // ASCII numeral guarantee under Arabic/Eastern-numeral default locales + new v2.4.1 strings
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            assertEquals("22:30", ClockTicker.formatMinuteOfDay(22 * 60 + 30, use24Hour = true))
+            assertEquals("10:30 PM", ClockTicker.formatMinuteOfDay(22 * 60 + 30, use24Hour = false))
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+
+        for (s in listOf(StringsEn, StringsTr, StringsEs)) {
+            assertTrue(s.colorNightOverrideHint.isNotBlank())
+            assertTrue(s.updateReopenInstallerBtn.isNotBlank())
+        }
     }
 }

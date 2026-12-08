@@ -60,6 +60,7 @@ fun UpdatePromptOverlay(
     onDismiss: () -> Unit,
     onSkipUntilNextVersion: (String) -> Unit,
     onGrantInstallPermission: () -> Unit,
+    onReopenInstaller: () -> Unit = {},
     onCancel: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -268,6 +269,21 @@ fun UpdatePromptOverlay(
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(999.dp))
                         )
+                        FilledTonalButton(
+                            onClick = onReopenInstaller,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = accent.copy(alpha = 0.22f),
+                                contentColor = accent
+                            )
+                        ) {
+                            Text(
+                                text = strings.updateReopenInstallerBtn,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End

@@ -1,10 +1,13 @@
 package com.standby.amoled.system
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.Immutable
@@ -90,6 +93,7 @@ class AppUpdateManager(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     val currentVersion: String = resolveCurrentVersion(appContext)
 
@@ -103,8 +107,9 @@ class AppUpdateManager(context: Context) {
         scope.launch {
             val updatesDir = File(appContext.cacheDir, UPDATES_DIR_NAME)
             if (!updatesDir.isDirectory) return@launch
+            val nowMs = System.currentTimeMillis()
             updatesDir.listFiles()?.forEach { file ->
-                if (file.isFile && (file.name.endsWith(".apk") || file.name.endsWith(".part"))) {
+                if (file.isFile && shouldDeleteCachedApk(file.name, file.lastModified(), nowMs, currentVersion)) {
                     runCatching { file.delete() }
                 }
             }
@@ -257,7 +262,7 @@ class AppUpdateManager(context: Context) {
                 val sumsUrl = release.sha256SumsUrl
                 if (sumsUrl != null) {
                     _state.value = AppUpdateUiState.Verifying(release)
-                    val sumsText = fetchTextFromGitHub(sumsUrl)
+                    val sumsText = fetchTextFromGitHub(sumsUrl, acceptHeader = "text/plain, */*")
                     val expectedSha256 = parseExpectedSha256(sumsText, safeFileName)
                     if (expectedSha256 == null || !expectedSha256.equals(actualSha256, ignoreCase = true)) {
                         runCatching { partFile.delete() }
@@ -300,7 +305,23 @@ class AppUpdateManager(context: Context) {
         ).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { appContext.startActivity(intent) }
+        runOnMainThread {
+            runCatching { appContext.startActivity(intent) }
+        }
+    }
+
+    fun reopenInstaller() {
+        val current = _state.value as? AppUpdateUiState.ReadyToInstall ?: return
+        val file = File(current.apkFilePath)
+        if (file.isFile) {
+            triggerInstall(current.release, file)
+        } else {
+            _state.value = AppUpdateUiState.Available(
+                currentVersion = currentVersion,
+                release = current.release,
+                showDialog = true
+            )
+        }
     }
 
     fun resumePendingInstallIfPermitted() {
@@ -359,32 +380,46 @@ class AppUpdateManager(context: Context) {
             return
         }
 
-        val launched = runCatching {
-            val contentUri = FileProvider.getUriForFile(
-                appContext,
-                "${appContext.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(contentUri, APK_MIME_TYPE)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            appContext.startActivity(installIntent)
-        }.isSuccess
+        runOnMainThread {
+            val launched = runCatching {
+                val contentUri = FileProvider.getUriForFile(
+                    appContext,
+                    "${appContext.packageName}.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, APK_MIME_TYPE)
+                    clipData = ClipData.newRawUri(null, contentUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(installIntent)
+            }.isSuccess
 
-        _state.value = if (launched) {
-            AppUpdateUiState.ReadyToInstall(release = release, apkFilePath = apkFile.absolutePath)
-        } else {
-            AppUpdateUiState.Error(
-                release = release,
-                messageKey = UpdateErrorKind.INSTALL_FAILED,
-                showDialog = true
-            )
+            _state.value = if (launched) {
+                AppUpdateUiState.ReadyToInstall(release = release, apkFilePath = apkFile.absolutePath)
+            } else {
+                AppUpdateUiState.Error(
+                    release = release,
+                    messageKey = UpdateErrorKind.INSTALL_FAILED,
+                    showDialog = true
+                )
+            }
         }
     }
 
-    private fun fetchTextFromGitHub(url: String): String {
-        val conn = openTrustedConnection(url, acceptHeader = "application/vnd.github+json")
+    private fun runOnMainThread(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    private fun fetchTextFromGitHub(
+        url: String,
+        acceptHeader: String = "application/vnd.github+json"
+    ): String {
+        val conn = openTrustedConnection(url, acceptHeader = acceptHeader)
         return try {
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -436,6 +471,7 @@ class AppUpdateManager(context: Context) {
         private const val PREFS_NAME = "onyx_update_prefs"
         private const val KEY_LAST_CHECK_EPOCH_MS = "last_check_epoch_ms"
         private const val AUTO_CHECK_COOLDOWN_MS = 6L * 60L * 60L * 1000L
+        internal const val CACHED_APK_RETENTION_MS = 24L * 60L * 60L * 1000L
         private const val UPDATES_DIR_NAME = "updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val USER_AGENT = "OnyxStandBy-Android-Updater"
@@ -458,6 +494,26 @@ class AppUpdateManager(context: Context) {
                 }
                 pkgInfo.versionName.orEmpty().ifBlank { "0.0.0" }
             }.getOrDefault("0.0.0")
+        }
+
+        internal fun shouldDeleteCachedApk(
+            fileName: String,
+            lastModifiedMs: Long,
+            nowMs: Long,
+            currentVersion: String
+        ): Boolean {
+            val isApk = fileName.endsWith(".apk", ignoreCase = true)
+            val isPart = fileName.endsWith(".part", ignoreCase = true)
+            if (!isApk && !isPart) return false
+            val ageMs = nowMs - lastModifiedMs
+            if (ageMs >= CACHED_APK_RETENTION_MS) return true
+            if (isApk && currentVersion.isNotBlank()) {
+                val normVersion = normalizeVersion(currentVersion)
+                if (normVersion.isNotEmpty() && fileName.contains("v$normVersion", ignoreCase = true)) {
+                    return true
+                }
+            }
+            return false
         }
 
         internal fun normalizeVersion(raw: String): String {

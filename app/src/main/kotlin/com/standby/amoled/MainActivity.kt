@@ -9,6 +9,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -48,8 +49,19 @@ class MainActivity : ComponentActivity() {
     private val photoPickerLauncher = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(PhotoThemeStore.MAX_PHOTOS)
     ) { uris ->
-        if (uris.isNotEmpty() && ::photoStore.isInitialized) {
-            photoStore.importUris(uris) { importedCount ->
+        handlePickedPhotoUris(uris)
+    }
+
+    private val documentPhotoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        handlePickedPhotoUris(uris)
+    }
+
+    private fun handlePickedPhotoUris(uris: List<Uri>) {
+        val limited = uris.take(PhotoThemeStore.MAX_PHOTOS)
+        if (limited.isNotEmpty() && ::photoStore.isInitialized) {
+            photoStore.importUris(limited) { importedCount ->
                 if (importedCount > 0) {
                     preferences.update { it.copy(backgroundMode = BackgroundMode.PHOTO) }
                 }
@@ -211,10 +223,13 @@ class MainActivity : ComponentActivity() {
                     aodSessionToken = aodSessionToken,
                     onExitSession = { dismissAodSession() },
                     onPickPhotos = {
-                        runCatching {
+                        val launchedModern = runCatching {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
+                        }.isSuccess
+                        if (!launchedModern) {
+                            runCatching { documentPhotoPickerLauncher.launch(arrayOf("image/*")) }
                         }
                     },
                     onSettingsOpenChanged = { open ->
