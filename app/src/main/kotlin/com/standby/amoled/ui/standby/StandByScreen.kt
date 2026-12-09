@@ -3,6 +3,7 @@ package com.standby.amoled.ui.standby
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -100,6 +102,9 @@ import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.NextAlarmState
 import com.standby.amoled.system.OrientationClassifier
+import com.standby.amoled.system.PomodoroAlertPlayer
+import com.standby.amoled.system.PomodoroPhase
+import com.standby.amoled.system.PomodoroPreset
 import com.standby.amoled.system.PomodoroState
 import com.standby.amoled.system.StandByAutoTriggerService
 import com.standby.amoled.system.StandByRuntimeState
@@ -181,9 +186,24 @@ fun StandByScreen(
     var brightnessHudTrigger by remember { mutableIntStateOf(0) }
     var styleToastLabel by remember { mutableStateOf<String?>(null) }
     var styleToastTrigger by remember { mutableIntStateOf(0) }
+    var pomodoroBannerText by remember { mutableStateOf<String?>(null) }
+    var pomodoroBannerTrigger by remember { mutableIntStateOf(0) }
     var selectedBadgePkg by remember { mutableStateOf<String?>(null) }
     var keyguardLockedForSheet by remember { mutableStateOf(false) }
-    var pomodoroState by remember { mutableStateOf(PomodoroState()) }
+    var showPomodoroConfig by remember { mutableStateOf(false) }
+    var pomodoroState by remember {
+        val initialPreset = settings.resolvedPomodoroPreset
+        mutableStateOf(
+            PomodoroState(
+                preset = initialPreset,
+                pausedRemainingMs = initialPreset.focusDurationMs
+            )
+        )
+    }
+    val pomodoroAlertPlayer = remember(context) { PomodoroAlertPlayer(context.applicationContext) }
+    DisposableEffect(pomodoroAlertPlayer) {
+        onDispose { pomodoroAlertPlayer.release() }
+    }
     var isScheduledNightNow by remember {
         val nowInit = LocalDateTime.now()
         mutableStateOf(
@@ -234,7 +254,7 @@ fun StandByScreen(
         is AppUpdateUiState.Error -> s.showDialog
         else -> false
     }
-    val hasActiveOverlay = showSettings || selectedBadgeItem != null || showOnboarding || showUpdatePrompt
+    val hasActiveOverlay = showSettings || showPomodoroConfig || selectedBadgeItem != null || showOnboarding || showUpdatePrompt
 
     LaunchedEffect(updateManager, isAodSession, isDreamMode, settings.onboardingCompleted) {
         if (updateManager != null && !isAodSession && !isDreamMode && settings.onboardingCompleted) {
@@ -260,6 +280,7 @@ fun StandByScreen(
             isAodAwake = false
             showHud = false
             showSettings = false
+            showPomodoroConfig = false
             selectedBadgePkg = null
             previewBrightnessOverride = null
             previewAccentOverride = null
@@ -285,7 +306,7 @@ fun StandByScreen(
         onSettingsOpenChanged(hasActiveOverlay)
     }
 
-    val canHandleBack = showSettings || selectedBadgeItem != null || showUpdatePrompt
+    val canHandleBack = showSettings || showPomodoroConfig || selectedBadgeItem != null || showUpdatePrompt
     if (LocalOnBackPressedDispatcherOwner.current != null) {
         BackHandler(enabled = canHandleBack) {
             when {
@@ -297,6 +318,9 @@ fun StandByScreen(
                     } else {
                         updateManager?.dismissPromptForSession()
                     }
+                }
+                showPomodoroConfig -> {
+                    showPomodoroConfig = false
                 }
                 showSettings -> {
                     previewBrightnessOverride = null
@@ -344,6 +368,20 @@ fun StandByScreen(
         if (styleToastLabel != null) {
             delay(1500L)
             styleToastLabel = null
+        }
+    }
+
+    LaunchedEffect(pomodoroBannerTrigger) {
+        if (pomodoroBannerText != null) {
+            delay(4500L)
+            pomodoroBannerText = null
+        }
+    }
+
+    // Keep idle Pomodoro countdown synchronized if preset/custom durations changed externally
+    LaunchedEffect(settings.resolvedPomodoroPreset) {
+        if (!pomodoroState.isRunning && pomodoroState.preset != settings.resolvedPomodoroPreset) {
+            pomodoroState = pomodoroState.selectPreset(settings.resolvedPomodoroPreset)
         }
     }
 
@@ -523,6 +561,43 @@ fun StandByScreen(
             delay(waitMs)
         }
         photoStore.advanceNext(shuffle = settings.photoShuffle)
+    }
+
+    // Single-sleep Pomodoro completion watcher (works on all pages, Auto-AOD & DreamService with 0 idle GPU frames)
+    LaunchedEffect(pomodoroState.isRunning, pomodoroState.endElapsedMs, isLifecycleResumed) {
+        if (!pomodoroState.isRunning || !isLifecycleResumed) return@LaunchedEffect
+        val remaining = pomodoroState.remainingMs(SystemClock.elapsedRealtime())
+        if (remaining > 0L) {
+            delay(remaining)
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (pomodoroState.isRunning && pomodoroState.remainingMs(now) <= 0L) {
+            val completedPhase = pomodoroState.phase
+            val hadBreak = pomodoroState.preset.hasBreak
+            val currentSettings = preferences.settings.value
+            val currentStrings = AppStringsProvider.forLanguage(currentSettings.language)
+            pomodoroAlertPlayer.playPhaseComplete(
+                completedPhase = completedPhase,
+                soundEnabled = currentSettings.pomodoroSoundEnabled,
+                soundStyle = currentSettings.pomodoroSoundStyle,
+                vibrationEnabled = currentSettings.pomodoroVibrationEnabled
+            )
+            pomodoroState = pomodoroState.advancePhase(
+                completedNaturally = true,
+                autoStartNext = currentSettings.pomodoroAutoContinue,
+                nowElapsedMs = now
+            )
+            pomodoroBannerText = when {
+                completedPhase == PomodoroPhase.FOCUS && !hadBreak -> currentStrings.pomodoro.focusSingleDoneBanner
+                completedPhase == PomodoroPhase.FOCUS -> currentStrings.pomodoro.focusDoneBanner
+                else -> currentStrings.pomodoro.breakDoneBanner
+            }
+            pomodoroBannerTrigger++
+            if (isAodSession) {
+                isAodAwake = true
+                hudTrigger++
+            }
+        }
     }
 
     // Subtle OLED burn-in protection pixel shift every 60 seconds (paused when backgrounded)
@@ -874,7 +949,19 @@ fun StandByScreen(
                         isAodDimmed = isAodDimmed,
                         isPageActive = isPageActive,
                         isClockVisible = isClockVisible,
-                        onStateChange = { pomodoroState = it }
+                        onStateChange = { pomodoroState = it },
+                        onSelectPreset = { preset ->
+                            pomodoroState = pomodoroState.selectPreset(preset)
+                            preferences.update { it.copy(pomodoroPresetId = preset.id) }
+                        },
+                        onToggleSound = {
+                            preferences.update { it.copy(pomodoroSoundEnabled = !it.pomodoroSoundEnabled) }
+                        },
+                        onOpenConfig = {
+                            if (isAodSession) isAodAwake = true
+                            showHud = false
+                            showPomodoroConfig = true
+                        }
                     )
                 }
             }
@@ -883,6 +970,7 @@ fun StandByScreen(
         // Transient feedback pill: TopCenter on Split page (empty gap between clock & music), TopStart elsewhere
         val topStartPillText = when {
             brightnessHudPercent != null -> "${strings.brightnessLabel} ${strings.formatPercent(brightnessHudPercent ?: 0)}"
+            pomodoroBannerText != null -> pomodoroBannerText
             styleToastLabel != null -> styleToastLabel
             else -> null
         }
@@ -907,10 +995,10 @@ fun StandByScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = if (brightnessHudPercent != null) {
-                            Icons.Rounded.BrightnessMedium
-                        } else {
-                            Icons.Rounded.Schedule
+                        imageVector = when {
+                            brightnessHudPercent != null -> Icons.Rounded.BrightnessMedium
+                            pomodoroBannerText != null -> Icons.Rounded.NotificationsActive
+                            else -> Icons.Rounded.Schedule
                         },
                         contentDescription = null,
                         tint = palette.accent,
@@ -1182,6 +1270,10 @@ fun StandByScreen(
                 onPreviewNightTint = { tint ->
                     previewNightTintOverride = tint
                 },
+                onOpenPomodoroConfig = {
+                    showSettings = false
+                    showPomodoroConfig = true
+                },
                 onDismiss = {
                     previewBrightnessOverride = null
                     previewAccentOverride = null
@@ -1192,6 +1284,38 @@ fun StandByScreen(
                     showSettings = false
                     showHud = false
                 }
+            )
+        }
+
+        // Pomodoro Duration & Completion Sound Sheet
+        AnimatedVisibility(
+            visible = showPomodoroConfig && !showSettings,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180))
+        ) {
+            PomodoroConfigSheet(
+                settings = settings,
+                palette = palette,
+                onTestSound = { style ->
+                    pomodoroAlertPlayer.playPreview(style)
+                },
+                onApply = { focusMinutes, breakMinutes, soundEnabled, soundStyle, vibrationEnabled, autoContinue ->
+                    val customPreset = PomodoroPreset.custom(focusMinutes, breakMinutes)
+                    preferences.update {
+                        it.copy(
+                            pomodoroPresetId = PomodoroPreset.CUSTOM_ID,
+                            pomodoroCustomFocusMinutes = customPreset.focusMinutes,
+                            pomodoroCustomBreakMinutes = customPreset.breakMinutes,
+                            pomodoroSoundEnabled = soundEnabled,
+                            pomodoroSoundStyle = soundStyle,
+                            pomodoroVibrationEnabled = vibrationEnabled,
+                            pomodoroAutoContinue = autoContinue
+                        )
+                    }
+                    pomodoroState = pomodoroState.selectPreset(customPreset)
+                    showPomodoroConfig = false
+                },
+                onDismiss = { showPomodoroConfig = false }
             )
         }
 

@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.standby.amoled.data.ClockStyle
 import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.system.PomodoroPhase
+import com.standby.amoled.system.PomodoroSoundStyle
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.BackgroundPreset
 import com.standby.amoled.ui.theme.NightTintPreset
@@ -28,6 +29,40 @@ enum class AppLanguage(
         fun fromCode(code: String?): AppLanguage {
             return entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: EN
         }
+    }
+}
+
+@Immutable
+data class PomodoroStrings(
+    val customLabel: String,
+    val configureDesc: String,
+    val configTitle: String,
+    val focusDurationLabel: String,
+    val breakDurationLabel: String,
+    val hoursLabel: String,
+    val minutesLabel: String,
+    val noBreakLabel: String,
+    val soundTitle: String,
+    val soundSubtitle: String,
+    val soundZen: String,
+    val soundChime: String,
+    val soundSystem: String,
+    val testSoundBtn: String,
+    val vibrationTitle: String,
+    val vibrationSubtitle: String,
+    val autoContinueTitle: String,
+    val autoContinueSubtitle: String,
+    val applyBtn: String,
+    val focusDoneBanner: String,
+    val focusSingleDoneBanner: String,
+    val breakDoneBanner: String,
+    val soundOnDesc: String,
+    val soundOffDesc: String
+) {
+    fun soundStyleLabel(style: PomodoroSoundStyle): String = when (style) {
+        PomodoroSoundStyle.ZEN_BELL -> soundZen
+        PomodoroSoundStyle.SOFT_CHIME -> soundChime
+        PomodoroSoundStyle.SYSTEM -> soundSystem
     }
 }
 
@@ -88,6 +123,7 @@ data class StandByStrings(
     val focusReady: String,
     val resetDesc: String,
     val skipPhaseDesc: String,
+    val pomodoro: PomodoroStrings,
     // Settings
     val settingsTitle: String,
     val settingsSubtitleDream: String,
@@ -421,6 +457,32 @@ val StringsEn = StandByStrings(
     focusReady = "Ready",
     resetDesc = "Reset",
     skipPhaseDesc = "Next phase",
+    pomodoro = PomodoroStrings(
+        customLabel = "Custom",
+        configureDesc = "Configure Pomodoro",
+        configTitle = "Pomodoro Setup",
+        focusDurationLabel = "Focus Duration",
+        breakDurationLabel = "Break Duration",
+        hoursLabel = "Hours",
+        minutesLabel = "Minutes",
+        noBreakLabel = "No break (single focus)",
+        soundTitle = "Completion Sound",
+        soundSubtitle = "Plays a chime when focus or break ends",
+        soundZen = "Zen Bell",
+        soundChime = "Soft Chime",
+        soundSystem = "System",
+        testSoundBtn = "Test",
+        vibrationTitle = "Vibration",
+        vibrationSubtitle = "Gentle double pulse when a phase ends",
+        autoContinueTitle = "Auto-Start Next Phase",
+        autoContinueSubtitle = "Continue seamlessly between focus and break",
+        applyBtn = "Apply",
+        focusDoneBanner = "Focus complete • Time for a break",
+        focusSingleDoneBanner = "Focus session complete",
+        breakDoneBanner = "Break over • Ready to focus",
+        soundOnDesc = "Sound on",
+        soundOffDesc = "Sound muted"
+    ),
     settingsTitle = "Onyx StandBy Settings",
     settingsSubtitleDream = "Screen Saver Mode Active",
     settingsSubtitleAod = "Auto-AOD Dim Mode Active",
@@ -647,6 +709,32 @@ val StringsTr = StandByStrings(
     focusReady = "Hazır",
     resetDesc = "Sıfırla",
     skipPhaseDesc = "Sonraki faza geç",
+    pomodoro = PomodoroStrings(
+        customLabel = "Özel",
+        configureDesc = "Pomodoro Ayarları",
+        configTitle = "Pomodoro Ayarları",
+        focusDurationLabel = "Odaklanma Süresi",
+        breakDurationLabel = "Mola Süresi",
+        hoursLabel = "Saat",
+        minutesLabel = "Dakika",
+        noBreakLabel = "Mola yok (tek oturum)",
+        soundTitle = "Bitiş Sesi",
+        soundSubtitle = "Çalışma veya mola bitince uyarı sesi çalar",
+        soundZen = "Zen Zil",
+        soundChime = "Yumuşak Tını",
+        soundSystem = "Sistem",
+        testSoundBtn = "Dene",
+        vibrationTitle = "Titreşim",
+        vibrationSubtitle = "Faz bitiminde hafif çift titreşim",
+        autoContinueTitle = "Sonraki Fazı Otomatik Başlat",
+        autoContinueSubtitle = "Odaklanma ve mola arasında beklemeden devam et",
+        applyBtn = "Uygula",
+        focusDoneBanner = "Odaklanma bitti • Mola zamanı",
+        focusSingleDoneBanner = "Odaklanma oturumu tamamlandı",
+        breakDoneBanner = "Mola bitti • Odaklanmaya hazır",
+        soundOnDesc = "Ses açık",
+        soundOffDesc = "Ses kapalı"
+    ),
     settingsTitle = "Onyx StandBy Ayarları",
     settingsSubtitleDream = "Ekran Koruyucu Modu Aktif",
     settingsSubtitleAod = "Oto-AOD Karanlık Mod Aktif",
@@ -873,6 +961,32 @@ val StringsEs = StandByStrings(
     focusReady = "Listo",
     resetDesc = "Reiniciar",
     skipPhaseDesc = "Siguiente fase",
+    pomodoro = PomodoroStrings(
+        customLabel = "Personalizado",
+        configureDesc = "Configurar Pomodoro",
+        configTitle = "Ajustes de Pomodoro",
+        focusDurationLabel = "Duración de Enfoque",
+        breakDurationLabel = "Duración de Descanso",
+        hoursLabel = "Horas",
+        minutesLabel = "Minutos",
+        noBreakLabel = "Sin descanso (sesión única)",
+        soundTitle = "Sonido al Finalizar",
+        soundSubtitle = "Suena una campanilla al terminar cada fase",
+        soundZen = "Campana Zen",
+        soundChime = "Tono Suave",
+        soundSystem = "Sistema",
+        testSoundBtn = "Probar",
+        vibrationTitle = "Vibración",
+        vibrationSubtitle = "Pulso doble suave al acabar la fase",
+        autoContinueTitle = "Iniciar Siguiente Fase",
+        autoContinueSubtitle = "Continúa automáticamente entre enfoque y descanso",
+        applyBtn = "Aplicar",
+        focusDoneBanner = "Enfoque completado • Hora de descanso",
+        focusSingleDoneBanner = "Sesión de enfoque completada",
+        breakDoneBanner = "Descanso terminado • Listo para enfocar",
+        soundOnDesc = "Sonido activado",
+        soundOffDesc = "Silenciado"
+    ),
     settingsTitle = "Ajustes de Onyx StandBy",
     settingsSubtitleDream = "Salvapantallas Activo",
     settingsSubtitleAod = "Modo AOD Tenue Activo",

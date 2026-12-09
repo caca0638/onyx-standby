@@ -15,14 +15,79 @@ data class PomodoroPreset(
     val focusMinutes: Int,
     val breakMinutes: Int
 ) {
+    val isCustom: Boolean get() = id == CUSTOM_ID
+    val hasBreak: Boolean get() = breakMinutes > 0
     val focusDurationMs: Long get() = focusMinutes * 60_000L
     val breakDurationMs: Long get() = breakMinutes * 60_000L
 
     companion object {
+        const val CUSTOM_ID = "custom"
+        const val MIN_FOCUS_MINUTES = 1
+        const val MAX_FOCUS_MINUTES = 720
+        const val MIN_BREAK_MINUTES = 0
+        const val MAX_BREAK_MINUTES = 240
+
         val CLASSIC = PomodoroPreset("classic", "25 / 5", 25, 5)
         val DEEP = PomodoroPreset("deep", "50 / 10", 50, 10)
         val SPRINT = PomodoroPreset("sprint", "15 / 5", 15, 5)
         val ALL = listOf(CLASSIC, DEEP, SPRINT)
+
+        fun custom(focusMinutes: Int, breakMinutes: Int): PomodoroPreset {
+            val safeFocus = focusMinutes.coerceIn(MIN_FOCUS_MINUTES, MAX_FOCUS_MINUTES)
+            val safeBreak = breakMinutes.coerceIn(MIN_BREAK_MINUTES, MAX_BREAK_MINUTES)
+            return PomodoroPreset(
+                id = CUSTOM_ID,
+                label = formatPresetLabel(safeFocus, safeBreak, "h", "m"),
+                focusMinutes = safeFocus,
+                breakMinutes = safeBreak
+            )
+        }
+
+        fun resolve(
+            presetId: String?,
+            customFocusMinutes: Int,
+            customBreakMinutes: Int
+        ): PomodoroPreset {
+            return if (presetId == CUSTOM_ID) {
+                custom(customFocusMinutes, customBreakMinutes)
+            } else {
+                ALL.firstOrNull { it.id == presetId } ?: CLASSIC
+            }
+        }
+
+        fun formatDurationCompact(
+            totalMinutes: Int,
+            hourUnit: String,
+            minUnit: String
+        ): String {
+            val safe = totalMinutes.coerceAtLeast(0)
+            val hours = safe / 60
+            val minutes = safe % 60
+            return when {
+                hours > 0 && minutes > 0 -> "$hours$hourUnit $minutes$minUnit"
+                hours > 0 -> "$hours$hourUnit"
+                else -> "$minutes$minUnit"
+            }
+        }
+
+        fun formatPresetLabel(
+            focusMinutes: Int,
+            breakMinutes: Int,
+            hourUnit: String,
+            minUnit: String
+        ): String {
+            val safeFocus = focusMinutes.coerceIn(MIN_FOCUS_MINUTES, MAX_FOCUS_MINUTES)
+            val safeBreak = breakMinutes.coerceIn(MIN_BREAK_MINUTES, MAX_BREAK_MINUTES)
+            if (safeBreak <= 0) {
+                return formatDurationCompact(safeFocus, hourUnit, minUnit)
+            }
+            if (safeFocus < 60 && safeBreak < 60) {
+                return "$safeFocus / $safeBreak"
+            }
+            val focusText = formatDurationCompact(safeFocus, hourUnit, minUnit)
+            val breakText = formatDurationCompact(safeBreak, hourUnit, minUnit)
+            return "$focusText / $breakText"
+        }
     }
 }
 
@@ -94,19 +159,33 @@ data class PomodoroState(
         )
     }
 
-    fun advancePhase(completedNaturally: Boolean = false): PomodoroState {
-        val nextPhase = if (phase == PomodoroPhase.FOCUS) PomodoroPhase.BREAK else PomodoroPhase.FOCUS
-        val nextTotal = if (nextPhase == PomodoroPhase.FOCUS) preset.focusDurationMs else preset.breakDurationMs
+    fun advancePhase(
+        completedNaturally: Boolean = false,
+        autoStartNext: Boolean = false,
+        nowElapsedMs: Long = 0L
+    ): PomodoroState {
         val sessions = if (completedNaturally && phase == PomodoroPhase.FOCUS) {
             completedFocusSessions + 1
         } else {
             completedFocusSessions
         }
+        if (!preset.hasBreak) {
+            return copy(
+                phase = PomodoroPhase.FOCUS,
+                isRunning = false,
+                pausedRemainingMs = preset.focusDurationMs,
+                endElapsedMs = 0L,
+                completedFocusSessions = sessions
+            )
+        }
+        val nextPhase = if (phase == PomodoroPhase.FOCUS) PomodoroPhase.BREAK else PomodoroPhase.FOCUS
+        val nextTotal = if (nextPhase == PomodoroPhase.FOCUS) preset.focusDurationMs else preset.breakDurationMs
+        val shouldAutoStart = completedNaturally && autoStartNext && nextTotal > 0L
         return copy(
             phase = nextPhase,
-            isRunning = false,
+            isRunning = shouldAutoStart,
             pausedRemainingMs = nextTotal,
-            endElapsedMs = 0L,
+            endElapsedMs = if (shouldAutoStart) nowElapsedMs + nextTotal else 0L,
             completedFocusSessions = sessions
         )
     }
@@ -129,9 +208,21 @@ data class PomodoroState(
             val safeMs = remainingMs.coerceAtLeast(0L)
             if (isAodDimmed && safeMs > 60_000L) {
                 val ceilMinutes = ((safeMs + 59_999L) / 60_000L).toInt()
-                return "${ceilMinutes.toString().padStart(2, '0')}:00"
+                return if (ceilMinutes >= 60) {
+                    val hours = ceilMinutes / 60
+                    val minutes = ceilMinutes % 60
+                    "$hours:${minutes.toString().padStart(2, '0')}:00"
+                } else {
+                    "${ceilMinutes.toString().padStart(2, '0')}:00"
+                }
             }
             val totalSeconds = ((safeMs + 999L) / 1_000L).toInt()
+            if (totalSeconds >= 3_600) {
+                val hours = totalSeconds / 3_600
+                val minutes = (totalSeconds % 3_600) / 60
+                val seconds = totalSeconds % 60
+                return "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+            }
             val minutes = totalSeconds / 60
             val seconds = totalSeconds % 60
             return "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"

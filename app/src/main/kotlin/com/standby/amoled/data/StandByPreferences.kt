@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.edit
 import com.standby.amoled.i18n.AppLanguage
 import com.standby.amoled.system.ClockTicker
+import com.standby.amoled.system.PomodoroPreset
+import com.standby.amoled.system.PomodoroSoundStyle
 import com.standby.amoled.ui.theme.AccentPreset
 import com.standby.amoled.ui.theme.BackgroundPreset
 import com.standby.amoled.ui.theme.NightTintPreset
@@ -82,6 +84,13 @@ data class StandBySettings(
     val showNextAlarm: Boolean = true,
     val showNotificationBadges: Boolean = true,
     val showPomodoroPage: Boolean = true,
+    val pomodoroPresetId: String = PomodoroPreset.CLASSIC.id,
+    val pomodoroCustomFocusMinutes: Int = 45,
+    val pomodoroCustomBreakMinutes: Int = 10,
+    val pomodoroSoundEnabled: Boolean = true,
+    val pomodoroSoundStyle: PomodoroSoundStyle = PomodoroSoundStyle.ZEN_BELL,
+    val pomodoroVibrationEnabled: Boolean = true,
+    val pomodoroAutoContinue: Boolean = false,
     val gesturesEnabled: Boolean = true,
     val skippedUpdateVersion: String = ""
 ) {
@@ -97,6 +106,13 @@ data class StandBySettings(
     /** Resolved Night Mode tint color, or null when NightTintPreset.OWN_COLORS is active. */
     val resolvedNightTintColor: Color?
         get() = customNightTintArgb?.let { Color(it) } ?: nightTintPreset.primary
+
+    val resolvedPomodoroPreset: PomodoroPreset
+        get() = PomodoroPreset.resolve(
+            presetId = pomodoroPresetId,
+            customFocusMinutes = pomodoroCustomFocusMinutes,
+            customBreakMinutes = pomodoroCustomBreakMinutes
+        )
 }
 
 class StandByPreferences(context: Context) {
@@ -149,6 +165,21 @@ class StandByPreferences(context: Context) {
             showNextAlarm = prefs.getBoolean(KEY_SHOW_NEXT_ALARM, true),
             showNotificationBadges = prefs.getBoolean(KEY_SHOW_NOTIFICATION_BADGES, true),
             showPomodoroPage = prefs.getBoolean(KEY_SHOW_POMODORO_PAGE, true),
+            pomodoroPresetId = PomodoroPreset.resolve(
+                presetId = prefs.getString(KEY_POMODORO_PRESET_ID, PomodoroPreset.CLASSIC.id),
+                customFocusMinutes = 45,
+                customBreakMinutes = 10
+            ).id,
+            pomodoroCustomFocusMinutes = prefs.getInt(KEY_POMODORO_CUSTOM_FOCUS_MIN, 45)
+                .coerceIn(PomodoroPreset.MIN_FOCUS_MINUTES, PomodoroPreset.MAX_FOCUS_MINUTES),
+            pomodoroCustomBreakMinutes = prefs.getInt(KEY_POMODORO_CUSTOM_BREAK_MIN, 10)
+                .coerceIn(PomodoroPreset.MIN_BREAK_MINUTES, PomodoroPreset.MAX_BREAK_MINUTES),
+            pomodoroSoundEnabled = prefs.getBoolean(KEY_POMODORO_SOUND_ENABLED, true),
+            pomodoroSoundStyle = PomodoroSoundStyle.fromId(
+                prefs.getString(KEY_POMODORO_SOUND_STYLE, PomodoroSoundStyle.ZEN_BELL.id)
+            ),
+            pomodoroVibrationEnabled = prefs.getBoolean(KEY_POMODORO_VIBRATION_ENABLED, true),
+            pomodoroAutoContinue = prefs.getBoolean(KEY_POMODORO_AUTO_CONTINUE, false),
             gesturesEnabled = prefs.getBoolean(KEY_GESTURES_ENABLED, true),
             skippedUpdateVersion = prefs.getString(KEY_SKIPPED_UPDATE_VERSION, "").orEmpty()
         )
@@ -192,6 +223,13 @@ class StandByPreferences(context: Context) {
             putBoolean(KEY_SHOW_NEXT_ALARM, updated.showNextAlarm)
             putBoolean(KEY_SHOW_NOTIFICATION_BADGES, updated.showNotificationBadges)
             putBoolean(KEY_SHOW_POMODORO_PAGE, updated.showPomodoroPage)
+            putString(KEY_POMODORO_PRESET_ID, updated.pomodoroPresetId)
+            putInt(KEY_POMODORO_CUSTOM_FOCUS_MIN, updated.pomodoroCustomFocusMinutes)
+            putInt(KEY_POMODORO_CUSTOM_BREAK_MIN, updated.pomodoroCustomBreakMinutes)
+            putBoolean(KEY_POMODORO_SOUND_ENABLED, updated.pomodoroSoundEnabled)
+            putString(KEY_POMODORO_SOUND_STYLE, updated.pomodoroSoundStyle.id)
+            putBoolean(KEY_POMODORO_VIBRATION_ENABLED, updated.pomodoroVibrationEnabled)
+            putBoolean(KEY_POMODORO_AUTO_CONTINUE, updated.pomodoroAutoContinue)
             putBoolean(KEY_GESTURES_ENABLED, updated.gesturesEnabled)
             putString(KEY_SKIPPED_UPDATE_VERSION, updated.skippedUpdateVersion)
         }
@@ -235,6 +273,13 @@ class StandByPreferences(context: Context) {
         private const val KEY_SHOW_NEXT_ALARM = "show_next_alarm"
         private const val KEY_SHOW_NOTIFICATION_BADGES = "show_notification_badges"
         private const val KEY_SHOW_POMODORO_PAGE = "show_pomodoro_page"
+        private const val KEY_POMODORO_PRESET_ID = "pomodoro_preset_id"
+        private const val KEY_POMODORO_CUSTOM_FOCUS_MIN = "pomodoro_custom_focus_minutes"
+        private const val KEY_POMODORO_CUSTOM_BREAK_MIN = "pomodoro_custom_break_minutes"
+        private const val KEY_POMODORO_SOUND_ENABLED = "pomodoro_sound_enabled"
+        private const val KEY_POMODORO_SOUND_STYLE = "pomodoro_sound_style"
+        private const val KEY_POMODORO_VIBRATION_ENABLED = "pomodoro_vibration_enabled"
+        private const val KEY_POMODORO_AUTO_CONTINUE = "pomodoro_auto_continue"
         private const val KEY_GESTURES_ENABLED = "gestures_enabled"
         private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
         private val ALLOWED_PHOTO_INTERVALS = setOf(0, 1, 5, 15, 30)

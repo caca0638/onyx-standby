@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,10 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -42,8 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -64,6 +67,7 @@ private val PomodoroTabularStyle = TextStyle(fontFeatureSettings = "tnum")
 /**
  * AMOLED Focus / Pomodoro timer page.
  * Strictly zero idle ticks when paused or offscreen; switches to minute-aligned ticks in AOD dimmed mode.
+ * Phase completion alerts & advancement are orchestrated globally in [StandByScreen] so they also work off-page.
  */
 @Composable
 fun PomodoroPage(
@@ -76,10 +80,12 @@ fun PomodoroPage(
     isAodDimmed: Boolean,
     isPageActive: Boolean,
     isClockVisible: Boolean = isPageActive,
-    onStateChange: (PomodoroState) -> Unit
+    onStateChange: (PomodoroState) -> Unit,
+    onSelectPreset: (PomodoroPreset) -> Unit = { preset -> onStateChange(state.selectPreset(preset)) },
+    onToggleSound: () -> Unit = {},
+    onOpenConfig: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
-    val haptic = LocalHapticFeedback.current
     var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     LaunchedEffect(state.isRunning, state.endElapsedMs, isPageActive, isAodDimmed) {
@@ -88,8 +94,6 @@ fun PomodoroPage(
         while (state.isRunning) {
             val remaining = state.remainingMs(nowElapsed)
             if (remaining <= 0L) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onStateChange(state.advancePhase(completedNaturally = true))
                 break
             }
             val delayMs = PomodoroState.nextTickDelayMs(remaining, isAodDimmed)
@@ -102,6 +106,25 @@ fun PomodoroPage(
     val progress = state.progressFraction(nowElapsed)
     val countdownText = PomodoroState.formatCountdown(remainingMs, isAodDimmed = isAodDimmed && state.isRunning)
     val ringColor = if (state.phase == PomodoroPhase.BREAK) palette.chargingColor else palette.accent
+
+    val customPreset = remember(
+        settings.pomodoroCustomFocusMinutes,
+        settings.pomodoroCustomBreakMinutes,
+        strings.timeHourSuffix,
+        strings.timeMinSuffix
+    ) {
+        PomodoroPreset.custom(
+            focusMinutes = settings.pomodoroCustomFocusMinutes,
+            breakMinutes = settings.pomodoroCustomBreakMinutes
+        ).copy(
+            label = PomodoroPreset.formatPresetLabel(
+                focusMinutes = settings.pomodoroCustomFocusMinutes,
+                breakMinutes = settings.pomodoroCustomBreakMinutes,
+                hourUnit = strings.timeHourSuffix,
+                minUnit = strings.timeMinSuffix
+            )
+        )
+    }
 
     if (isLandscape) {
         Row(
@@ -167,20 +190,26 @@ fun PomodoroPage(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 PomodoroPresetRow(
                     selected = state.preset,
+                    customPreset = customPreset,
+                    soundEnabled = settings.pomodoroSoundEnabled,
                     palette = palette,
                     ringColor = ringColor,
                     isAodDimmed = isAodDimmed,
-                    onSelect = { preset -> onStateChange(state.selectPreset(preset)) }
+                    centered = false,
+                    onSelect = onSelectPreset,
+                    onToggleSound = onToggleSound,
+                    onOpenConfig = onOpenConfig
                 )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 PomodoroControlRow(
                     isRunning = state.isRunning,
+                    hasBreak = state.preset.hasBreak,
                     ringColor = ringColor,
                     palette = palette,
                     playButtonSize = metrics.spotlightPlayButtonDp.dp,
@@ -236,14 +265,20 @@ fun PomodoroPage(
 
             PomodoroPresetRow(
                 selected = state.preset,
+                customPreset = customPreset,
+                soundEnabled = settings.pomodoroSoundEnabled,
                 palette = palette,
                 ringColor = ringColor,
                 isAodDimmed = isAodDimmed,
-                onSelect = { preset -> onStateChange(state.selectPreset(preset)) }
+                centered = true,
+                onSelect = onSelectPreset,
+                onToggleSound = onToggleSound,
+                onOpenConfig = onOpenConfig
             )
 
             PomodoroControlRow(
                 isRunning = state.isRunning,
+                hasBreak = state.preset.hasBreak,
                 ringColor = ringColor,
                 palette = palette,
                 playButtonSize = metrics.spotlightPlayButtonDp.dp,
@@ -276,6 +311,13 @@ private fun PomodoroRing(
     isAodDimmed: Boolean,
     palette: StandByPalette
 ) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val countdownFontSp = if (countdownText.length > 5) {
+        ((ringSize.value * 0.148f).coerceIn(24f, 36f) / fontScale).sp
+    } else {
+        ((ringSize.value * 0.21f).coerceIn(34f, 46f) / fontScale).sp
+    }
+
     Box(
         modifier = Modifier.size(ringSize),
         contentAlignment = Alignment.Center
@@ -318,11 +360,12 @@ private fun PomodoroRing(
             Text(
                 text = countdownText,
                 color = palette.primaryText,
-                fontSize = 46.sp,
+                fontSize = countdownFontSp,
                 fontWeight = FontWeight.Black,
                 fontFamily = ClockFonts.DisplayHeavy,
                 style = PomodoroTabularStyle,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -342,12 +385,24 @@ private fun PomodoroRing(
 @Composable
 private fun PomodoroPresetRow(
     selected: PomodoroPreset,
+    customPreset: PomodoroPreset,
+    soundEnabled: Boolean,
     palette: StandByPalette,
     ringColor: androidx.compose.ui.graphics.Color,
     isAodDimmed: Boolean,
-    onSelect: (PomodoroPreset) -> Unit
+    centered: Boolean,
+    onSelect: (PomodoroPreset) -> Unit,
+    onToggleSound: () -> Unit,
+    onOpenConfig: () -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val strings = LocalStrings.current
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(
+            space = 8.dp,
+            alignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
+        ),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         PomodoroPreset.ALL.forEach { preset ->
             val isSelected = preset.id == selected.id
             Surface(
@@ -368,10 +423,102 @@ private fun PomodoroPresetRow(
                 Text(
                     text = preset.label,
                     color = if (isSelected) ringColor else palette.secondaryText,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     style = PomodoroTabularStyle,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+
+        // Custom preset chip (tapping selects custom; tapping while active opens duration & sound config)
+        val isCustomSelected = selected.isCustom
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = when {
+                isAodDimmed -> AmoledBlack
+                isCustomSelected -> ringColor.copy(alpha = 0.18f)
+                else -> palette.cardBg
+            },
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isCustomSelected) ringColor else palette.cardBorder
+            ),
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable {
+                    if (isCustomSelected) {
+                        onOpenConfig()
+                    } else {
+                        onSelect(customPreset)
+                    }
+                }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = strings.pomodoro.configureDesc,
+                    tint = if (isCustomSelected) ringColor else palette.secondaryText,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = customPreset.label,
+                    color = if (isCustomSelected) ringColor else palette.secondaryText,
+                    fontSize = 12.sp,
+                    fontWeight = if (isCustomSelected) FontWeight.Bold else FontWeight.Medium,
+                    style = PomodoroTabularStyle,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Sound quick mute/unmute icon pill
+        Surface(
+            shape = CircleShape,
+            color = if (isAodDimmed) AmoledBlack else palette.cardBg,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (soundEnabled) ringColor.copy(alpha = 0.45f) else palette.cardBorder
+            ),
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleSound)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (soundEnabled) {
+                        Icons.AutoMirrored.Rounded.VolumeUp
+                    } else {
+                        Icons.AutoMirrored.Rounded.VolumeOff
+                    },
+                    contentDescription = if (soundEnabled) strings.pomodoro.soundOnDesc else strings.pomodoro.soundOffDesc,
+                    tint = if (soundEnabled) ringColor else palette.secondaryText,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        // Direct Configure button
+        Surface(
+            shape = CircleShape,
+            color = if (isAodDimmed) AmoledBlack else palette.cardBg,
+            border = BorderStroke(width = 1.dp, color = palette.cardBorder),
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenConfig)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = strings.pomodoro.configureDesc,
+                    tint = palette.secondaryText,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -381,6 +528,7 @@ private fun PomodoroPresetRow(
 @Composable
 private fun PomodoroControlRow(
     isRunning: Boolean,
+    hasBreak: Boolean,
     ringColor: androidx.compose.ui.graphics.Color,
     palette: StandByPalette,
     playButtonSize: Dp,
@@ -425,16 +573,20 @@ private fun PomodoroControlRow(
             )
         }
 
-        IconButton(
-            onClick = onSkipPhase,
-            modifier = Modifier.size(48.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SkipNext,
-                contentDescription = strings.skipPhaseDesc,
-                tint = palette.secondaryText,
-                modifier = Modifier.size(28.dp)
-            )
+        if (hasBreak) {
+            IconButton(
+                onClick = onSkipPhase,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = strings.skipPhaseDesc,
+                    tint = palette.secondaryText,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.size(48.dp))
         }
     }
 }

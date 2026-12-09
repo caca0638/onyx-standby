@@ -19,8 +19,10 @@ import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.OrientationClassifier
 import com.standby.amoled.system.PhonePosture
+import com.standby.amoled.system.PomodoroAlertPlayer
 import com.standby.amoled.system.PomodoroPhase
 import com.standby.amoled.system.PomodoroPreset
+import com.standby.amoled.system.PomodoroSoundStyle
 import com.standby.amoled.system.PomodoroState
 import com.standby.amoled.system.WindowDisplayHelper
 import com.standby.amoled.ui.standby.CalendarGridBuilder
@@ -897,5 +899,103 @@ class StandByLogicTest {
         assertEquals(1, customNightSettings.photoIntervalMinutes)
         assertTrue(customNightSettings.photoShuffle)
         assertEquals(Color(0xFFC98A2E), customNightSettings.resolvedNightTintColor)
+    }
+
+    @Test
+    fun customHourMinutePomodoroAndCompletionChimeSynthWorkAccurately() {
+        // Clamping & custom preset creation
+        val clampedLow = PomodoroPreset.custom(focusMinutes = 0, breakMinutes = -5)
+        assertEquals(PomodoroPreset.MIN_FOCUS_MINUTES, clampedLow.focusMinutes)
+        assertEquals(PomodoroPreset.MIN_BREAK_MINUTES, clampedLow.breakMinutes)
+        assertTrue(clampedLow.isCustom)
+        assertFalse(clampedLow.hasBreak)
+
+        val clampedHigh = PomodoroPreset.custom(focusMinutes = 999, breakMinutes = 500)
+        assertEquals(PomodoroPreset.MAX_FOCUS_MINUTES, clampedHigh.focusMinutes)
+        assertEquals(PomodoroPreset.MAX_BREAK_MINUTES, clampedHigh.breakMinutes)
+        assertTrue(clampedHigh.hasBreak)
+
+        // Compact duration & preset labels
+        assertEquals("25 / 5", PomodoroPreset.formatPresetLabel(25, 5, "h", "m"))
+        assertEquals("1h 30m / 15m", PomodoroPreset.formatPresetLabel(90, 15, "h", "m"))
+        assertEquals("2h", PomodoroPreset.formatPresetLabel(120, 0, "h", "m"))
+
+        // StandBySettings resolves custom preset cleanly
+        val customSettings = StandBySettings(
+            pomodoroPresetId = PomodoroPreset.CUSTOM_ID,
+            pomodoroCustomFocusMinutes = 90,
+            pomodoroCustomBreakMinutes = 15
+        )
+        assertEquals(90, customSettings.resolvedPomodoroPreset.focusMinutes)
+        assertEquals(15, customSettings.resolvedPomodoroPreset.breakMinutes)
+        assertEquals("classic", StandBySettings().resolvedPomodoroPreset.id)
+
+        // >= 1 hour countdown formatting (awake H:MM:SS and dimmed AOD H:MM:00)
+        assertEquals("1:30:05", PomodoroState.formatCountdown(5_405_000L, isAodDimmed = false))
+        assertEquals("12:00:00", PomodoroState.formatCountdown(720 * 60_000L, isAodDimmed = false))
+        assertEquals("1:30:00", PomodoroState.formatCountdown(5_360_000L, isAodDimmed = true))
+        assertEquals("1:00:00", PomodoroState.formatCountdown(3_599_000L + 1_000L, isAodDimmed = true))
+        assertEquals("59:00", PomodoroState.formatCountdown(59 * 60_000L, isAodDimmed = true))
+
+        // autoStartNext = true starts break immediately anchored at nowElapsedMs
+        val autoPreset = PomodoroPreset.custom(focusMinutes = 45, breakMinutes = 10)
+        val runningFocus = PomodoroState(preset = autoPreset).start(nowElapsedMs = 1_000L)
+        val autoBreak = runningFocus.advancePhase(
+            completedNaturally = true,
+            autoStartNext = true,
+            nowElapsedMs = 45 * 60_000L + 1_000L
+        )
+        assertEquals(PomodoroPhase.BREAK, autoBreak.phase)
+        assertTrue(autoBreak.isRunning)
+        assertEquals(1, autoBreak.completedFocusSessions)
+        assertEquals(10 * 60_000L, autoBreak.remainingMs(45 * 60_000L + 1_000L))
+
+        // Single-focus mode (breakMinutes = 0) stays on FOCUS & stops cleanly after session completion
+        val singlePreset = PomodoroPreset.custom(focusMinutes = 60, breakMinutes = 0)
+        val finishedSingle = PomodoroState(preset = singlePreset)
+            .start(nowElapsedMs = 0L)
+            .advancePhase(completedNaturally = true, autoStartNext = true, nowElapsedMs = 3_600_000L)
+        assertEquals(PomodoroPhase.FOCUS, finishedSingle.phase)
+        assertFalse(finishedSingle.isRunning)
+        assertEquals(1, finishedSingle.completedFocusSessions)
+        assertEquals(60 * 60_000L, finishedSingle.remainingMs(3_600_000L))
+
+        // Synthesized completion PCM chimes are valid, bounded, and distinct per phase
+        val zenFocus = PomodoroAlertPlayer.generateChimeSamples(PomodoroSoundStyle.ZEN_BELL, PomodoroPhase.FOCUS)
+        val zenBreak = PomodoroAlertPlayer.generateChimeSamples(PomodoroSoundStyle.ZEN_BELL, PomodoroPhase.BREAK)
+        val softFocus = PomodoroAlertPlayer.generateChimeSamples(PomodoroSoundStyle.SOFT_CHIME, PomodoroPhase.FOCUS)
+        val softBreak = PomodoroAlertPlayer.generateChimeSamples(PomodoroSoundStyle.SOFT_CHIME, PomodoroPhase.BREAK)
+        val systemPcm = PomodoroAlertPlayer.generateChimeSamples(PomodoroSoundStyle.SYSTEM, PomodoroPhase.FOCUS)
+
+        assertTrue(zenFocus.isNotEmpty() && zenFocus.any { it != 0.toShort() })
+        assertTrue(zenBreak.isNotEmpty() && zenBreak.any { it != 0.toShort() })
+        assertTrue(softFocus.isNotEmpty() && softFocus.any { it != 0.toShort() })
+        assertTrue(softBreak.isNotEmpty() && softBreak.any { it != 0.toShort() })
+        assertEquals(0, systemPcm.size)
+        assertFalse(zenFocus.contentEquals(zenBreak))
+        assertFalse(softFocus.contentEquals(softBreak))
+        assertTrue(zenFocus.all { kotlin.math.abs(it.toInt()) <= 30_000 })
+        assertTrue(softFocus.all { kotlin.math.abs(it.toInt()) <= 30_000 })
+
+        // Localized Pomodoro UI & sound strings across EN, TR, ES
+        for (s in listOf(StringsEn, StringsTr, StringsEs)) {
+            assertTrue(s.pomodoro.customLabel.isNotBlank())
+            assertTrue(s.pomodoro.configureDesc.isNotBlank())
+            assertTrue(s.pomodoro.configTitle.isNotBlank())
+            assertTrue(s.pomodoro.focusDurationLabel.isNotBlank())
+            assertTrue(s.pomodoro.breakDurationLabel.isNotBlank())
+            assertTrue(s.pomodoro.noBreakLabel.isNotBlank())
+            assertTrue(s.pomodoro.soundTitle.isNotBlank())
+            assertTrue(s.pomodoro.testSoundBtn.isNotBlank())
+            assertTrue(s.pomodoro.vibrationTitle.isNotBlank())
+            assertTrue(s.pomodoro.autoContinueTitle.isNotBlank())
+            assertTrue(s.pomodoro.applyBtn.isNotBlank())
+            assertTrue(s.pomodoro.focusDoneBanner.isNotBlank())
+            assertTrue(s.pomodoro.focusSingleDoneBanner.isNotBlank())
+            assertTrue(s.pomodoro.breakDoneBanner.isNotBlank())
+            for (style in PomodoroSoundStyle.entries) {
+                assertTrue(s.pomodoro.soundStyleLabel(style).isNotBlank())
+            }
+        }
     }
 }

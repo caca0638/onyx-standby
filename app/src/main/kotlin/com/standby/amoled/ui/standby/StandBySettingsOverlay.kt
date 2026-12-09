@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ScreenLockLandscape
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -93,6 +94,7 @@ import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.system.AppUpdateUiState
 import com.standby.amoled.system.ClockTicker
+import com.standby.amoled.system.PomodoroPreset
 import com.standby.amoled.system.UpdateErrorKind
 import com.standby.amoled.system.UpdateReleaseInfo
 import com.standby.amoled.ui.theme.AccentPreset
@@ -168,6 +170,7 @@ fun StandBySettingsOverlay(
     onPreviewBackground: (Color?) -> Unit = {},
     onPreviewPhotoScrim: (Float?) -> Unit = {},
     onPreviewNightTint: (Color?) -> Unit = {},
+    onOpenPomodoroConfig: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -1375,6 +1378,58 @@ fun StandBySettingsOverlay(
                             onUpdateSettings { it.copy(showPomodoroPage = enabled) }
                         }
                     )
+
+                    AnimatedVisibility(visible = settings.showPomodoroPage) {
+                        val activePreset = settings.resolvedPomodoroPreset
+                        val presetText = PomodoroPreset.formatPresetLabel(
+                            focusMinutes = activePreset.focusMinutes,
+                            breakMinutes = activePreset.breakMinutes,
+                            hourUnit = strings.timeHourSuffix,
+                            minUnit = strings.timeMinSuffix
+                        )
+                        val soundStatus = if (settings.pomodoroSoundEnabled) {
+                            "${strings.pomodoro.soundOnDesc} (${strings.pomodoro.soundStyleLabel(settings.pomodoroSoundStyle)})"
+                        } else {
+                            strings.pomodoro.soundOffDesc
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = onOpenPomodoroConfig),
+                            shape = RoundedCornerShape(14.dp),
+                            color = SurfaceCard,
+                            border = BorderStroke(1.dp, SurfaceCardBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.pomodoro.configureDesc,
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "$presetText • $soundStatus",
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     SettingToggleRow(
                         title = strings.gesturesTitle,
