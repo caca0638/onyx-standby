@@ -7,6 +7,7 @@
 ## Download & Install on Android (No PC Required)
 
 1. On your Android phone, open **[Latest GitHub Release](https://github.com/caca0638/onyx-standby/releases/latest)** and tap **`OnyxStandBy-v*.apk`** to download and install directly.
+   - **Samsung One UI Note (Galaxy A25 / S24 / S25 etc.):** If your phone blocks the installation, Samsung's **Auto Blocker** is turned on (it blocks all apps outside Play Store / Galaxy Store). Go to **Settings → Security and privacy → Auto Blocker**, turn it off temporarily while installing, and turn it right back on afterward.
 2. **Automatic In-App Updates:** Once installed, Onyx StandBy silently checks GitHub Releases on launch, notifies you when a new version arrives (*Update Now* / *Dismiss* / *Skip until next update*), verifies `SHA256SUMS.txt`, and installs directly inside the app — or track releases via **[Obtainium](https://github.com/ImranR98/Obtainium)**.
 3. **Android 13–16 Note ("Restricted Settings"):** When installing an APK from a browser (outside Play Store), Android initially locks **Notification Access** for security. To unlock it in 5 seconds:
    - Open **Phone Settings → Apps → Onyx StandBy** *(on Xiaomi / POCO / Redmi MIUI 14 & HyperOS, go to **Apps → Manage apps → Onyx StandBy**)*
@@ -97,7 +98,7 @@
 
 - **Auto-AOD does not open over the Lock Screen (by brand):**
   - **Xiaomi / POCO / Redmi (MIUI 14 / HyperOS):** In App Info, enable **Autostart**, open **Other permissions** and allow **Show on Lock screen** + **Display pop-up windows while running in the background**, and set **Battery saver** to **No restrictions**. If your device wakes the standard lock screen instead when picked up, turn off *Lock screen → Raise to wake*.
-  - **Samsung (One UI):** Exclude Onyx StandBy from *Sleeping / Deep sleeping apps* (set battery to **Unrestricted**). When installing APKs outside Play Store, allow the installer if **Auto Blocker** prompts. Optionally automate via *Modes and Routines* or Android *Screen saver*.
+  - **Samsung (One UI):** Exclude Onyx StandBy from *Sleeping / Deep sleeping apps* (set battery to **Unrestricted**). If **Auto Blocker** blocks installing an APK outside the Play Store, temporarily turn off **Settings → Security and privacy → Auto Blocker**, install the APK, and turn it back on afterward. Optionally automate via *Modes and Routines* or Android *Screen saver*.
   - **OnePlus / Oppo / Realme (OxygenOS / ColorOS):** In App Info → Battery usage, enable **Allow auto-launch** and **Allow background activity**, and lock the app in Recents if aggressive RAM cleanup kills the listener.
   - **Vivo / iQOO (FuntouchOS / OriginOS):** Enable **Autostart**, **Allow high background power consumption**, and **Display pop-up window while running in background**.
   - **Honor / Huawei (MagicOS / EMUI):** *Settings → Battery → App launch → Onyx StandBy* → switch to **Manage manually** and enable **Auto-launch**, **Secondary launch**, and **Run in background**.
