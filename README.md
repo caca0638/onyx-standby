@@ -1,6 +1,6 @@
 # Onyx StandBy
 
-> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–16 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.4 MB** release APK, **SHA-256 verified in-app updates**, and **zero analytics or tracking**.
+> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–17 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.4 MB** release APK, **SHA-256 verified in-app updates**, and **zero analytics or tracking**.
 
 ---
 
