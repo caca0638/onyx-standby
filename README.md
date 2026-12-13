@@ -9,7 +9,7 @@
 1. On your Android phone, open **[Latest GitHub Release](https://github.com/caca0638/onyx-standby/releases/latest)** and tap **`OnyxStandBy-v*.apk`** to download and install directly.
    - **Samsung One UI Note (Galaxy A25 / S24 / S25 etc.):** If your phone blocks the installation, Samsung's **Auto Blocker** is turned on (it blocks all apps outside Play Store / Galaxy Store). Go to **Settings → Security and privacy → Auto Blocker**, turn it off temporarily while installing, and turn it right back on afterward.
 2. **Automatic In-App Updates:** Once installed, Onyx StandBy silently checks GitHub Releases on launch, notifies you when a new version arrives (*Update Now* / *Dismiss* / *Skip until next update*), verifies `SHA256SUMS.txt`, and installs directly inside the app — or track releases via **[Obtainium](https://github.com/ImranR98/Obtainium)**.
-3. **Android 13–16 Note ("Restricted Settings"):** When installing an APK from a browser (outside Play Store), Android initially locks **Notification Access** for security. To unlock it in 5 seconds:
+3. **Android 13–17 Note ("Restricted Settings"):** When installing an APK from a browser (outside Play Store), Android initially locks **Notification Access** for security. To unlock it in 5 seconds:
    - Open **Phone Settings → Apps → Onyx StandBy** *(on Xiaomi / POCO / Redmi MIUI 14 & HyperOS, go to **Apps → Manage apps → Onyx StandBy**)*
    - Tap the **⋮** menu in the top-right corner → **Allow restricted settings** *(on Xiaomi / POCO / Redmi, scroll to the **bottom** of the App Info page if ⋮ is absent)*
    - Return to Onyx StandBy Settings and enable **Notification Access** for live music & badges.
