@@ -159,4 +159,69 @@ class ClassicLogicTest {
             for (nt in ClassicNightTint.entries) assertTrue(s.nightTintName(nt).isNotBlank())
         }
     }
+
+    @Test
+    fun burnInBoundsPomodoroLifecycleAndPhotoHarmonyEdgeCasesHold() {
+        // Burn-in shift radius strictly bounded (<= 8dp X, <= 5dp Y)
+        assertEquals(12, ClassicClockMath.BURN_IN_X.size)
+        assertEquals(12, ClassicClockMath.BURN_IN_Y.size)
+        assertTrue(ClassicClockMath.BURN_IN_X.all { abs(it) <= 8f })
+        assertTrue(ClassicClockMath.BURN_IN_Y.all { abs(it) <= 5f })
+
+        // 12-hour AM/PM midnight and noon formatting
+        assertEquals("12:00 AM", ClassicClockMath.formatMinuteOfDay(0, use24Hour = false))
+        assertEquals("12:30 PM", ClassicClockMath.formatMinuteOfDay(12 * 60 + 30, use24Hour = false))
+        assertEquals("11:59 PM", ClassicClockMath.formatMinuteOfDay(23 * 60 + 59, use24Hour = false))
+
+        // Pomodoro pause, resume, reset, skip, and focus-only behavior
+        val focusOnly = PomodoroPreset.custom(focusMinutes = 20, breakMinutes = 0)
+        val started = PomodoroState(preset = focusOnly, pausedRemainingMs = focusOnly.focusDurationMs).start(1_000L)
+        assertEquals(20 * 60_000L, started.remainingMs(1_000L))
+        val paused = started.pause(61_000L)
+        assertFalse(paused.isRunning)
+        assertEquals(19 * 60_000L, paused.remainingMs(500_000L))
+        val resumed = paused.start(500_000L)
+        assertEquals(19 * 60_000L, resumed.remainingMs(500_000L))
+        val finished = resumed.advancePhase(completedNaturally = true, autoStartNext = true, nowElapsedMs = 2_000_000L)
+        assertEquals(PomodoroPhase.FOCUS, finished.phase)
+        assertFalse(finished.isRunning)
+        assertEquals(1, finished.completedFocusSessions)
+        assertEquals(20 * 60_000L, finished.reset().remainingMs(2_000_000L))
+
+        // Synthesized chime styles generate non-empty waveforms for both phases; SYSTEM delegates to RingtoneManager
+        for (style in listOf(PomodoroSoundStyle.ZEN_BELL, PomodoroSoundStyle.SOFT_CHIME)) {
+            for (phase in PomodoroPhase.entries) {
+                val pcm = PomodoroState.generateChimeSamples(style, phase)
+                assertTrue("Empty chime for $style / $phase", pcm.isNotEmpty() && pcm.any { it != 0.toShort() })
+            }
+        }
+        assertTrue(PomodoroState.generateChimeSamples(PomodoroSoundStyle.SYSTEM, PomodoroPhase.FOCUS).isEmpty())
+
+        // Photo harmony extraction: monochrome gray falls back cleanly, vivid pixel wins
+        val grayPixels = IntArray(16) { 0xFF303030.toInt() }
+        assertEquals(0xFFF5B041.toInt(), ClassicPhotoStore.extractSilkHarmonyAccent(grayPixels))
+        val cyanPixels = IntArray(16) { 0xFF00B4D8.toInt() }
+        val cyanHarmony = ClassicPhotoStore.extractSilkHarmonyAccent(cyanPixels)
+        val cyanHue = ClassicColorSpectrum.hueFromArgb(cyanHarmony)
+        assertTrue("Expected cyan hue near 190, got $cyanHue", cyanHue in 175f..210f)
+
+        // Slideshow index bounds for 0, 1, 2 photos
+        assertEquals(0, ClassicPhotoStore.nextPhotoIndex(0, 0, shuffle = true))
+        assertEquals(0, ClassicPhotoStore.nextPhotoIndex(0, 1, shuffle = true))
+        assertEquals(1, ClassicPhotoStore.nextPhotoIndex(0, 2, shuffle = true))
+        assertEquals(0, ClassicPhotoStore.nextPhotoIndex(1, 2, shuffle = true))
+
+        // Media progress edge cases: paused and clamped
+        val pausedMedia = ClassicMediaInfo(
+            hasPermission = true,
+            isLegacyApi19Mode = false,
+            hasActiveSession = true,
+            isPlaying = false,
+            durationMs = 60_000L,
+            positionMs = 15_000L,
+            lastUpdateElapsedMs = 1_000L
+        )
+        assertEquals(15_000L, pausedMedia.currentPositionMs(50_000L))
+        assertEquals(0L, ClassicMediaInfo(durationMs = 0L, isPlaying = true).currentPositionMs(50_000L))
+    }
 }
