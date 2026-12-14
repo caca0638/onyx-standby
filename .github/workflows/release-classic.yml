@@ -1,0 +1,81 @@
+name: Release Classic APK
+
+on:
+  push:
+    tags:
+      - 'classic-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-classic:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Classic unit tests and vital lint
+        run: ./gradlew :classic:testDebugUnitTest :classic:lintVitalRelease --console=plain
+
+      - name: Decode permanent release keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: RELEASE_KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/onyx-release.jks"
+          echo "store_file=$RUNNER_TEMP/onyx-release.jks" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed minified Classic release APK
+        env:
+          RELEASE_STORE_FILE: ${{ steps.keystore.outputs.store_file }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :classic:assembleRelease --console=plain
+
+      - name: Verify Classic APK size (< 1.0 MB) and generate SHA-256 checksum
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#classic-}"
+          SRC="classic/build/outputs/apk/release/classic-release.apk"
+          SIZE=$(stat -c%s "$SRC")
+          echo "Classic Release APK size: $SIZE bytes"
+          if [ "$SIZE" -ge 1048576 ]; then
+            echo "ERROR: Classic APK exceeds 1.0 MB budget!"
+            exit 1
+          fi
+          mkdir -p release-assets
+          cp "$SRC" "release-assets/OnyxClassic-${VERSION}.apk"
+          (cd release-assets && sha256sum "OnyxClassic-${VERSION}.apk" > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Publish Classic GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#classic-}"
+          gh release create "$TAG" \
+            "release-assets/OnyxClassic-${VERSION}.apk" \
+            "release-assets/SHA256SUMS.txt" \
+            --title "Onyx StandBy Classic ${VERSION} (Android 4.4–7.1 Reuse Edition)" \
+            --latest=false \
+            --generate-notes

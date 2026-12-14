@@ -1,6 +1,6 @@
 # Onyx StandBy
 
-> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–17 (API 26–36)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.4 MB** release APK, **SHA-256 verified in-app updates**, and **zero analytics or tracking**.
+> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–17 (API 26–36+)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.4 MB** release APK, **SHA-256 verified in-app updates**, and **zero analytics or tracking**.
 
 ---
 
@@ -13,6 +13,7 @@
    - Open **Phone Settings → Apps → Onyx StandBy** *(on Xiaomi / POCO / Redmi MIUI 14 & HyperOS, go to **Apps → Manage apps → Onyx StandBy**)*
    - Tap the **⋮** menu in the top-right corner → **Allow restricted settings** *(on Xiaomi / POCO / Redmi, scroll to the **bottom** of the App Info page if ⋮ is absent)*
    - Return to Onyx StandBy Settings and enable **Notification Access** for live music & badges.
+4. **Older Android 4.4–7.1 Phones (Reuse Edition):** Looking to turn a spare old phone into a bedside clock? Install **`OnyxClassic-v*.apk`** from the **`classic-v*`** release in GitHub Releases (built from the `:classic` module — lightweight offline-only `Canvas` app, zero internet permission).
 
 ---
 
@@ -74,7 +75,7 @@
 
 ---
 
-## Device Setup Guide (Android 8.0–16)
+## Device Setup Guide (Android 8.0–17)
 
 1. Open **Settings (⚙)** inside the app and grant:
    - **Display over other apps** — required for Auto-AOD when the screen turns off.
@@ -91,7 +92,7 @@
 
 ## Troubleshooting (All Android Brands)
 
-- **Notification Access toggle is greyed out ("Restricted Settings", Android 13–16):**
+- **Notification Access toggle is greyed out ("Restricted Settings", Android 13–17):**
   Android locks Notification Access for sideloaded APKs until approved once.
   - **Stock Android / Pixel / Samsung One UI:** *Phone Settings → Apps → Onyx StandBy → tap **⋮** (top-right) → **Allow restricted settings**.*
   - **Xiaomi / POCO / Redmi (MIUI 14 & HyperOS):** *Settings → Apps → Manage apps → Onyx StandBy → scroll to the **bottom** → **Allow restricted settings**.*
@@ -108,7 +109,7 @@
   - Android only allows in-place upgrades (`adb install -r` or APK updates) when both APKs share the same signing certificate. If you previously installed a local debug/self-built APK, uninstall it once before installing the signed official GitHub Release APK.
 
 - **LCD vs AMOLED Displays:**
-  - Onyx StandBy runs smoothly on all **Android 8.0–16** phones (both **AMOLED/OLED** and **LCD**). True pixel-off `#000000` power savings apply specifically to **OLED/AMOLED** panels; on LCD phones the screen remains softly backlit at your chosen AOD brightness ceiling.
+  - Onyx StandBy runs smoothly on all **Android 8.0–17** phones (both **AMOLED/OLED** and **LCD**). True pixel-off `#000000` power savings apply specifically to **OLED/AMOLED** panels; on LCD phones the screen remains softly backlit at your chosen AOD brightness ceiling.
 
 ---
 
@@ -150,6 +151,7 @@ RELEASE_KEY_PASSWORD=your_key_password
 | `SYSTEM_ALERT_WINDOW` | Launch dimmed StandBy AOD when the phone is placed sideways with the screen off |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` | Lightweight `ACTION_SCREEN_OFF` broadcast listener |
 | `WAKE_LOCK` | Brief finite-timeout sensor check and dimmed AOD screen wake |
+| `VIBRATE` | Gentle double-pulse haptic alert when a Pomodoro focus or break phase ends |
 | `RECEIVE_BOOT_COMPLETED` | Restore Auto-AOD listener & sync Quick Settings tile after reboot |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Prevent OEM background battery killers from terminating Auto-AOD |
 | `POST_NOTIFICATIONS` | Silent ongoing notification channel required for foreground service on Android 13+ |

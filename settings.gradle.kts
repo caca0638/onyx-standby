@@ -32,4 +32,4 @@ plugins {
 
 rootProject.name = "Onyx StandBy"
 
-include(":app")
+include(":app", ":classic")

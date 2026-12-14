@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Onyx Classic</string>
+    <string name="dream_name">Onyx Classic</string>
+    <string name="notification_listener_label">Onyx Classic Media &amp; Badges</string>
+    <string name="qs_tile_label">Onyx Classic</string>
+</resources>

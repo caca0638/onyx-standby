@@ -1,0 +1,27 @@
+name: Feature Request
+description: Suggest a new clock face, customization option, or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Target Edition
+      options:
+        - "Onyx StandBy (Android 8.0–17)"
+        - "Onyx StandBy Classic (Android 4.4–7.1)"
+        - "Both"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Description
+      description: Describe the feature and how it fits the pure-black, low-battery StandBy philosophy
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case
+      description: When and why would this be helpful?
