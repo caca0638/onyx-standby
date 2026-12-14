@@ -26,24 +26,38 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --console=plain
+      - name: Run unit tests and Classic vital lint
+        run: ./gradlew testDebugUnitTest :classic:lintVitalRelease --console=plain
 
-      - name: Build minified release APK
+      - name: Build minified release APKs
         run: ./gradlew assembleRelease --console=plain
 
-      - name: Verify release APK size (< 2.0 MB)
+      - name: Verify release APK sizes (< 2.0 MB :app, < 1.0 MB :classic)
         run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
-          SIZE=$(stat -c%s "$APK")
-          echo "Release APK size: $SIZE bytes"
-          if [ "$SIZE" -ge 2097152 ]; then
-            echo "ERROR: APK exceeds 2.0 MB budget!"
+          APP_APK="app/build/outputs/apk/release/app-release.apk"
+          APP_SIZE=$(stat -c%s "$APP_APK")
+          echo "App Release APK size: $APP_SIZE bytes"
+          if [ "$APP_SIZE" -ge 2097152 ]; then
+            echo "ERROR: :app APK exceeds 2.0 MB budget!"
             exit 1
           fi
 
-      - name: Upload release APK artifact
+          CLASSIC_APK="classic/build/outputs/apk/release/classic-release.apk"
+          CLASSIC_SIZE=$(stat -c%s "$CLASSIC_APK")
+          echo "Classic Release APK size: $CLASSIC_SIZE bytes"
+          if [ "$CLASSIC_SIZE" -ge 1048576 ]; then
+            echo "ERROR: :classic APK exceeds 1.0 MB budget!"
+            exit 1
+          fi
+
+      - name: Upload app release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: onyx-standby-release-apk
           path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload classic release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: onyx-classic-release-apk
+          path: classic/build/outputs/apk/release/classic-release.apk

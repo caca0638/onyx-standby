@@ -4,7 +4,11 @@ description: AMOLED StandBy (Android / Jetpack Compose / Samsung S25 FE) perform
 
 # AMOLED StandBy — Proje Mühendislik ve Optimizasyon Kuralları
 
-Bu proje saatlerce açık kalabilen bir **AMOLED StandBy / Oto-AOD** Android uygulamasıdır (hedef cihaz: Samsung Galaxy S25 FE / 120Hz AMOLED, `minSdk 26`, `targetSdk 36`). Yapılan her özellik, refactor ve hata düzeltmesi aşağıdaki kurallara kesin olarak uymalıdır.
+Bu proje iki modüllü bir **AMOLED StandBy / Oto-AOD** Android projesidir:
+- **`:app`** — Ana uygulama (`minSdk 26`, `targetSdk 36`, Jetpack Compose + Material 3; hedef cihaz: Samsung Galaxy S25 FE / 120Hz AMOLED).
+- **`:classic`** — Eski cihazlar için Reuse Edition (`minSdk 19`, `targetSdk 36`, saf Kotlin `View`/`Canvas`, sıfır Compose, sıfır `INTERNET` izni).
+
+Yapılan her özellik, refactor ve hata düzeltmesi aşağıdaki kurallara kesin olarak uymalıdır (ayrıca `:app` ve `:classic` değişiklikleri birbirinden bağımsız tutulmalıdır).
 
 ---
 
@@ -45,12 +49,12 @@ Bu proje saatlerce açık kalabilen bir **AMOLED StandBy / Oto-AOD** Android uyg
 
 ## 5. Derleme, APK Boyutu ve İzin Minimalizmi
 - **Küçük release APK hedefi:** `release` derlemesinde `isMinifyEnabled = true`, `isShrinkResources = true` korunur; kullanılmayan `buildFeatures` (`aidl`, `buildConfig`, `shaders`) kapalı kalır.
-- **Bağımlılık disiplini:** Ağır üçüncü parti kütüphaneler (Coil/Glide, Gson/Moshi vb.) gerçek ihtiyaç kanıtlanmadan eklenmez. Hedef release APK boyutu **`< 2.0 MB`** (mevcut referans: `~1.1 MB`).
+- **Bağımlılık disiplini:** Ağır üçüncü parti kütüphaneler (Coil/Glide, Gson/Moshi vb.) gerçek ihtiyaç kanıtlanmadan eklenmez. Hedef release APK boyutu `:app` için **`< 2.0 MB`** (mevcut referans: `~1.5 MB`), `:classic` için **`< 1.0 MB`** (mevcut referans: `~364 KB`).
 - **İzin disiplini:** `AndroidManifest.xml` içine yalnızca aktif bir kullanıcı özelliğinin gerektirdiği izinler eklenir; arka planda gereksiz servis/receiver bırakılmaz.
 
 ## 6. Zorunlu Doğrulama ve Test Kapısı
 Her kod değişikliğinde iş bitti sayılmadan önce aşağıdakiler çalıştırılır:
-1. Saf mantık kuralları (saat gecikme hesabı, `OrientationClassifier` erken çıkış/tetikleme kuralları, medya pozisyon/cache davranışı) için [StandByLogicTest.kt](app/src/test/kotlin/com/standby/amoled/StandByLogicTest.kt) birim testleri güncel tutulur.
-2. `./gradlew testDebugUnitTest` — tüm birim testleri geçmelidir.
-3. `./gradlew assembleRelease` — R8 + resource shrinking ile temiz derlenmeli ve APK boyutu kontrol edilmelidir.
+1. Saf mantık kuralları için [StandByLogicTest.kt](app/src/test/kotlin/com/standby/amoled/StandByLogicTest.kt) (`:app`) ve [ClassicLogicTest.kt](classic/src/test/kotlin/com/standby/amoled/classic/ClassicLogicTest.kt) (`:classic`) birim testleri güncel tutulur.
+2. `./gradlew testDebugUnitTest :classic:lintVitalRelease` — tüm birim testleri ve API 19 lint kontrolleri hatasız geçmelidir.
+3. `./gradlew assembleRelease` — R8 + resource shrinking ile temiz derlenmeli ve `:app` / `:classic` APK boyutları kontrol edilmelidir.
 4. Sensör, WakeLock veya animasyon değişikliği yapıldığında emülatörde/cihazda boşta GPU çizimi ve aktif sensör/wakelock sızıntısı olmadığı doğrulanır.

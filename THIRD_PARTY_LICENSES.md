@@ -6,10 +6,10 @@ Onyx StandBy bundles the following open-source fonts and uses open-source librar
 
 ## 1. Bundled Display Fonts (SIL Open Font License 1.1)
 
-- **Poppins** (`app/src/main/res/font/font_display_heavy.ttf`, `font_display_thin.ttf`)
+- **Poppins** (`app/src/main/res/font/font_display_heavy.ttf`, `font_display_thin.ttf`; `classic/src/main/assets/fonts/font_display_heavy.ttf`, `font_display_thin.ttf`)
   - Copyright (c) 2020 Indian Type Foundry (info@indiantypefoundry.com)
   - License: SIL Open Font License 1.1 (OFL-1.1)
-- **Bebas Neue** (`app/src/main/res/font/font_display_poster.ttf`)
+- **Bebas Neue** (`app/src/main/res/font/font_display_poster.ttf`; `classic/src/main/assets/fonts/font_display_poster.ttf`)
   - Copyright (c) 2010–2018 Dharma Type (Ryoichi Tsunekawa)
   - License: SIL Open Font License 1.1 (OFL-1.1)
 

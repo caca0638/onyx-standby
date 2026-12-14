@@ -1,6 +1,6 @@
 # Onyx StandBy
 
-> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–17 (API 26–36+)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.4 MB** release APK, **SHA-256 verified in-app updates**, and **zero analytics or tracking**.
+> Pure-black (`#000000`), zero-idle-frame **StandBy / Auto-AOD** bedside and desk hub for **all Android 8.0–17 (API 26–36+)** smartphones — built in Kotlin & Jetpack Compose with instant **EN · TR · ES** in-app language switching, a **~1.5 MB** release APK, **SHA-256 verified in-app updates**, and **zero analytics or tracking**. *(Older Android 4.4–7.1 phones are supported via the standalone **~364 KB** **Onyx Classic** Reuse Edition.)*
 
 ---
 
@@ -13,7 +13,7 @@
    - Open **Phone Settings → Apps → Onyx StandBy** *(on Xiaomi / POCO / Redmi MIUI 14 & HyperOS, go to **Apps → Manage apps → Onyx StandBy**)*
    - Tap the **⋮** menu in the top-right corner → **Allow restricted settings** *(on Xiaomi / POCO / Redmi, scroll to the **bottom** of the App Info page if ⋮ is absent)*
    - Return to Onyx StandBy Settings and enable **Notification Access** for live music & badges.
-4. **Older Android 4.4–7.1 Phones (Reuse Edition):** Looking to turn a spare old phone into a bedside clock? Install **`OnyxClassic-v*.apk`** from the **`classic-v*`** release in GitHub Releases (built from the `:classic` module — lightweight offline-only `Canvas` app, zero internet permission).
+4. **Older Android 4.4–7.1 Phones (Reuse Edition):** Looking to turn a spare old phone into a bedside clock? Open **[GitHub Releases](https://github.com/caca0638/onyx-standby/releases)** and install **`OnyxClassic-v*.apk`** (~364 KB) from the **`classic-v*`** release (built from the `:classic` module — lightweight offline-only `Canvas` app, zero internet permission).
 
 ---
 
@@ -71,7 +71,7 @@
 - **Smart Refresh Rate Cap:** Prefers the lowest smooth refresh mode (`>= 58 Hz`, i.e., `60 Hz` on `120 Hz` / LTPO displays) for smooth swipes with minimal display power.
 - **Silent Recents-Free System Utility:** Excluded from Android Recents (`excludeFromRecents`) so closing StandBy never leaves an extra background card to swipe away while Auto-AOD continues running quietly in the background.
 - **Zero Continuous Background Sensors:** `0` sensors registered while idle; only opens a brief timeout-bounded window after `ACTION_SCREEN_OFF` with ~0.35–1.35s early exit. All `WakeLock`s carry finite timeouts.
-- **Ultra-Lightweight APK:** R8 minification + resource shrinking produces a **~1.4 MB** release APK with zero heavy third-party libraries.
+- **Ultra-Lightweight APK:** R8 minification + resource shrinking produces a **~1.5 MB** release APK (`:app`) and a **~364 KB** offline APK (`:classic`) with zero heavy third-party libraries.
 
 ---
 
@@ -115,13 +115,13 @@
 
 ## Building & Release Signing
 
-Requirements: **JDK 17**, **Android SDK 36** (`minSdk 26`, `targetSdk 36`).
+Requirements: **JDK 17**, **Android SDK 36** (`:app` uses `minSdk 26`, `targetSdk 36`; `:classic` uses `minSdk 19`, `targetSdk 36`).
 
 ```bash
-# Run unit tests
-./gradlew testDebugUnitTest
+# Run unit tests (both :app and :classic) and Classic lint
+./gradlew testDebugUnitTest :classic:lintVitalRelease
 
-# Build R8-minified release APK
+# Build R8-minified release APKs (both :app and :classic)
 ./gradlew assembleRelease
 ```
 
@@ -133,7 +133,7 @@ Generate a permanent private release keystore once on your machine (never commit
 keytool -genkeypair -v -keystore onyx-release.jks -alias onyx-standby -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-Add the following properties to `local.properties` for local builds (or store `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` in GitHub Repository Secrets for automated tagged releases via `.github/workflows/release.yml`). If omitted, `assembleRelease` automatically falls back to the debug keystore so fresh clones build out-of-the-box:
+Add the following properties to `local.properties` for local builds (or store `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` in GitHub Repository Secrets for automated tagged releases via `.github/workflows/release.yml` on `v*` and `.github/workflows/release-classic.yml` on `classic-v*`). If omitted, `assembleRelease` automatically falls back to the debug keystore so fresh clones build out-of-the-box:
 
 ```properties
 RELEASE_STORE_FILE=/path/to/release.jks
@@ -158,7 +158,7 @@ RELEASE_KEY_PASSWORD=your_key_password
 | `INTERNET` | Strictly for checking, SHA-256 verifying, and downloading official GitHub Releases in-app |
 | `REQUEST_INSTALL_PACKAGES` | Launches Android's package installer directly when you tap **Update Now** |
 
-> **Zero Telemetry & Open Source:** Internet access is used exclusively to fetch GitHub Releases for app updates — zero analytics, zero ads, and zero tracking.
+> **Zero Telemetry & Open Source:** Internet access in `:app` is used exclusively to fetch GitHub Releases for app updates — zero analytics, zero ads, and zero tracking. **`:classic` (Android 4.4–7.1 Reuse Edition)** requests only `WAKE_LOCK` and `VIBRATE` (zero `INTERNET` permission, 100% offline).
 
 ---
 
