@@ -16,3 +16,4 @@ classic/build/
 *.aab
 .externalNativeBuild/
 .cxx/
+AGENTS.md
