@@ -24,6 +24,7 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -864,6 +865,17 @@ class ClassicStandByRootView(
         val padH = (20f * density).toInt()
         val padV = (16f * density).toInt()
 
+        // Removing a page wrapper leaves its children attached to that wrapper.
+        detachFromParents(
+            splitClock, splitBatteryPill, splitAlarmPill, splitBadgesRow, splitCalendar,
+            splitMusicCard, splitMusicArt, splitMusicTitle, splitMusicArtist,
+            splitMusicPrev, splitMusicPlay, splitMusicNext,
+            giantTopStrip, giantClock, giantBottomBadgesRow,
+            spotArtView, spotTitleView, spotArtistView, spotProgressBar, spotSubHintView,
+            spotActionBtn, spotControlsRow
+        )
+
+
         // Page 0: Split Clock + Right Smart Card (Calendar or Music)
         splitPage.removeAllViews()
         val splitRoot = LinearLayout(context).apply {
@@ -1074,6 +1086,12 @@ class ClassicStandByRootView(
             if (isLandscape) 1f else 0f
         ))
         musicPage.addView(musicRoot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun detachFromParents(vararg views: View) {
+        for (view in views) {
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
     }
 
     private fun buildHudViews() {
