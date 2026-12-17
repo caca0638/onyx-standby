@@ -13,6 +13,7 @@ import com.standby.amoled.media.MediaPlaybackUiState
 import com.standby.amoled.media.NotificationBadgeAggregator
 import com.standby.amoled.media.NotificationBadgeCandidate
 import com.standby.amoled.system.AlarmMonitor
+import com.standby.amoled.system.AodScreenOffGuard
 import com.standby.amoled.system.AppUpdateManager
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
@@ -180,6 +181,33 @@ class StandByLogicTest {
     }
 
     @Test
+    fun aodDismissalSuppressesScreenOffUntilTheNextWake() {
+        val guard = AodScreenOffGuard()
+        assertFalse(guard.shouldSuppressScreenOff())
+
+        guard.onAodDismissed()
+        guard.onScreenOn() // The wake broadcast from the dismissed AOD arrives late.
+        assertTrue(guard.shouldSuppressScreenOff())
+        assertTrue(guard.shouldSuppressScreenOff()) // Duplicate screen-off while still asleep.
+
+        guard.onScreenOn()
+        assertFalse(guard.shouldSuppressScreenOff())
+
+        guard.onAodDismissed()
+        guard.onUserPresent() // A real unlock happened before Android turned the screen off.
+        assertFalse(guard.shouldSuppressScreenOff())
+    }
+
+    @Test
+    fun autoAodWaitsForProximityWhenAvailableAndBoundsTheWait() {
+        assertTrue(OrientationClassifier.isProximityReadyForStandBy(false, false, 0L))
+        assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, true, 1_200L))
+        assertFalse(OrientationClassifier.isProximityReadyForStandBy(true, false, 1_200L))
+        assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, false, 2_000L))
+        assertFalse(OrientationClassifier.shouldTriggerStandBy(PhonePosture.LANDSCAPE, isProximityNear = true))
+    }
+
+    @Test
     fun clockTickerAlignsToMinutesUnlessSecondsVisiblyActive() {
         assertFalse(ClockTicker.shouldTickEverySecond(showSeconds = false, isAodDimmed = false))
         assertFalse(ClockTicker.shouldTickEverySecond(showSeconds = true, isAodDimmed = true))
@@ -242,6 +270,22 @@ class StandByLogicTest {
                 posture = PhonePosture.FLAT_UP,
                 isProximityNear = false,
                 nonLandscapeHeldMs = 1400L
+            )
+        )
+        assertFalse(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.PORTRAIT,
+                isProximityNear = false,
+                nonLandscapeHeldMs = 1400L,
+                isStationary = false
+            )
+        )
+        assertTrue(
+            OrientationClassifier.shouldEarlyExitSensorWatch(
+                posture = PhonePosture.PORTRAIT,
+                isProximityNear = true,
+                nonLandscapeHeldMs = 350L,
+                isStationary = false
             )
         )
 

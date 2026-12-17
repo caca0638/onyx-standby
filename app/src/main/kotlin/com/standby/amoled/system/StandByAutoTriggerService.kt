@@ -1,6 +1,7 @@
 package com.standby.amoled.system
 
 import android.app.Notification
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -55,10 +56,11 @@ class StandByAutoTriggerService : Service() {
     private var prevAx: Float? = null
     private var prevAy: Float? = null
     private var prevAz: Float? = null
-    private var lastPosture: PhonePosture = PhonePosture.INTERMEDIATE
     private var nonLandscapeSinceElapsedMs = 0L
+    private var proximityNearSinceElapsedMs = 0L
 
     private val stopWatchRunnable = Runnable {
+        StandByRuntimeState.log(this, "Sensor check timed out")
         stopSensorWatch()
     }
 
@@ -67,8 +69,14 @@ class StandByAutoTriggerService : Service() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> onScreenOff()
                 Intent.ACTION_SCREEN_ON -> {
+                    StandByRuntimeState.screenOffGuard.onScreenOn()
                     stopSensorWatch()
                     releaseAodWakeLock()
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    if (getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true) {
+                        StandByRuntimeState.screenOffGuard.onUserPresent()
+                    }
                 }
             }
         }
@@ -76,27 +84,21 @@ class StandByAutoTriggerService : Service() {
 
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
+            if (!watchActive) return
             val now = SystemClock.elapsedRealtime()
             when (event.sensor.type) {
                 Sensor.TYPE_PROXIMITY -> {
+                    val distance = event.values.firstOrNull() ?: return
+                    if (!distance.isFinite() || distance < 0f) return
+                    val near = distance < minOf(proximityMaxRange, 3f)
+                    if (!proximityReceived || near != isProximityNear) {
+                        StandByRuntimeState.log(this@StandByAutoTriggerService, "Proximity near=$near")
+                    }
                     proximityReceived = true
-                    val distance = event.values.firstOrNull() ?: proximityMaxRange
-                    isProximityNear = distance < minOf(proximityMaxRange, 3f)
+                    if (near && !isProximityNear) proximityNearSinceElapsedMs = now
+                    isProximityNear = near
                     if (isProximityNear) {
                         stillLandscapeSinceElapsedMs = 0L
-                        if (nonLandscapeSinceElapsedMs == 0L) {
-                            nonLandscapeSinceElapsedMs = now
-                        }
-                        if (OrientationClassifier.shouldEarlyExitSensorWatch(
-                                posture = lastPosture,
-                                isProximityNear = true,
-                                nonLandscapeHeldMs = now - nonLandscapeSinceElapsedMs
-                            )
-                        ) {
-                            stopSensorWatch()
-                        }
-                    } else if (!OrientationClassifier.isDefinitiveNonLandscape(lastPosture, false)) {
-                        nonLandscapeSinceElapsedMs = 0L
                     }
                 }
 
@@ -122,11 +124,12 @@ class StandByAutoTriggerService : Service() {
                     prevAz = az
 
                     val posture = OrientationClassifier.classify(ax = ax, ay = ay, az = az)
-                    lastPosture = posture
 
-                    val proximityReady = !hasProximitySensor ||
-                        proximityReceived ||
-                        (now - watchStartedElapsedMs >= PROXIMITY_READY_FALLBACK_MS)
+                    val proximityReady = OrientationClassifier.isProximityReadyForStandBy(
+                        hasProximitySensor = hasProximitySensor,
+                        proximityReceived = proximityReceived,
+                        watchElapsedMs = now - watchStartedElapsedMs
+                    )
 
                     if (OrientationClassifier.shouldTriggerStandBy(
                             posture = posture,
@@ -139,24 +142,33 @@ class StandByAutoTriggerService : Service() {
                         if (stillLandscapeSinceElapsedMs == 0L) {
                             stillLandscapeSinceElapsedMs = now
                         } else if (proximityReady && now - stillLandscapeSinceElapsedMs >= REQUIRED_STILL_LANDSCAPE_MS) {
+                            StandByRuntimeState.log(
+                                this@StandByAutoTriggerService,
+                                "Landscape confirmed, proximity received=$proximityReceived"
+                            )
                             stopSensorWatch()
                             launchStandByAod()
                         }
                     } else {
                         stillLandscapeSinceElapsedMs = 0L
-                        if (OrientationClassifier.isDefinitiveNonLandscape(posture, isProximityNear)) {
-                            if (nonLandscapeSinceElapsedMs == 0L) {
-                                nonLandscapeSinceElapsedMs = now
-                            } else if (OrientationClassifier.shouldEarlyExitSensorWatch(
-                                    posture = posture,
-                                    isProximityNear = isProximityNear,
-                                    nonLandscapeHeldMs = now - nonLandscapeSinceElapsedMs
-                                )
-                            ) {
-                                stopSensorWatch()
-                            }
-                        } else {
+                        if (!OrientationClassifier.isDefinitiveNonLandscape(posture, false, isStationary)) {
                             nonLandscapeSinceElapsedMs = 0L
+                        } else if (nonLandscapeSinceElapsedMs == 0L) {
+                            nonLandscapeSinceElapsedMs = now
+                        }
+                        val heldSince = if (isProximityNear) proximityNearSinceElapsedMs else nonLandscapeSinceElapsedMs
+                        if (heldSince != 0L && OrientationClassifier.shouldEarlyExitSensorWatch(
+                                posture = posture,
+                                isProximityNear = isProximityNear,
+                                nonLandscapeHeldMs = now - heldSince,
+                                isStationary = isStationary
+                            )
+                        ) {
+                            StandByRuntimeState.log(
+                                this@StandByAutoTriggerService,
+                                "Sensor check ended early, posture=$posture, proximity near=$isProximityNear"
+                            )
+                            stopSensorWatch()
                         }
                     }
                 }
@@ -239,6 +251,7 @@ class StandByAutoTriggerService : Service() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -250,6 +263,10 @@ class StandByAutoTriggerService : Service() {
     }
 
     private fun onScreenOff() {
+        if (StandByRuntimeState.screenOffGuard.shouldSuppressScreenOff()) {
+            StandByRuntimeState.log(this, "Screen off after AOD dismissal, skipping automatic wake")
+            return
+        }
         preferences.reload()
         val settings = preferences.settings.value
 
@@ -262,11 +279,18 @@ class StandByAutoTriggerService : Service() {
             lowBatteryGuardEnabled = settings.lowBatteryGuardEnabled,
             batteryLevelPercent = BatteryMonitor.getCurrentBatteryLevelPercent(this)
         )
-        if (!eligible) return
+        if (!eligible) {
+            StandByRuntimeState.log(this, "Screen off ineligible for Auto-AOD")
+            return
+        }
 
         // On Android 10+, launching an activity from background needs overlay permission
-        if (!SystemSettingsHelper.canDrawOverlays(this)) return
+        if (!SystemSettingsHelper.canDrawOverlays(this)) {
+            StandByRuntimeState.log(this, "Screen off ignored, overlay permission missing")
+            return
+        }
 
+        StandByRuntimeState.log(this, "Screen off, starting sensor check")
         startSensorWatch()
     }
 
@@ -291,8 +315,8 @@ class StandByAutoTriggerService : Service() {
         prevAx = null
         prevAy = null
         prevAz = null
-        lastPosture = PhonePosture.INTERMEDIATE
         nonLandscapeSinceElapsedMs = 0L
+        proximityNearSinceElapsedMs = 0L
         watchActive = true
 
         // Brief partial wake lock so the CPU stays awake just long enough to sample orientation
@@ -354,7 +378,10 @@ class StandByAutoTriggerService : Service() {
 
     private fun launchStandByAod() {
         // Double-check screen is still off before waking into AOD
-        if (powerManager.isInteractive) return
+        if (powerManager.isInteractive) {
+            StandByRuntimeState.log(this, "Auto-AOD wake canceled, screen already interactive")
+            return
+        }
 
         // Wake the screen dimly right as MainActivity starts so One UI transitions cleanly
         releaseAodWakeLock()
@@ -370,7 +397,10 @@ class StandByAutoTriggerService : Service() {
         }.getOrNull()
 
         val launchIntent = MainActivity.createAodIntent(this)
-        runCatching { startActivity(launchIntent) }
+        runCatching { startActivity(launchIntent) }.onFailure {
+            StandByRuntimeState.log(this, "Auto-AOD activity launch failed: ${it.javaClass.simpleName}")
+            releaseAodWakeLock()
+        }
     }
 
     private fun ensureNotificationChannel() {
@@ -423,7 +453,6 @@ class StandByAutoTriggerService : Service() {
         private const val SENSOR_WATCH_TIMEOUT_MS = 6500L
         private const val SENSOR_WATCH_SAMPLING_US = 100_000
         private const val REQUIRED_STILL_LANDSCAPE_MS = 1200L
-        private const val PROXIMITY_READY_FALLBACK_MS = 450L
 
         @Volatile
         private var isServiceRunning = false

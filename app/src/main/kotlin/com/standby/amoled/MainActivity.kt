@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
     private val proximityDismissRunnable = Runnable {
         if (isAodSession && !isSettingsOpen && isProximityNear && preferences.settings.value.autoCloseOnPortrait) {
+            StandByRuntimeState.log(this, "Closing AOD, proximity remained near")
             dismissAodSession()
         }
     }
@@ -132,17 +133,14 @@ class MainActivity : ComponentActivity() {
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF && isAodSession) {
-                // User pressed power button while in AOD StandBy -> exit cleanly and keep screen off
-                StandByRuntimeState.markDismissed()
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                finishAndRemoveTask()
+                dismissAodSession(screenAlreadyOff = true)
             }
         }
     }
 
     private val postureListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-            if (!isAodSession || isSettingsOpen) {
+            if (!postureMonitorRegistered || !isAodSession || isSettingsOpen) {
                 autoCloseConditionSinceMs = 0L
                 mainHandler.removeCallbacks(proximityDismissRunnable)
                 return
@@ -154,20 +152,18 @@ class MainActivity : ComponentActivity() {
             }
 
             val now = SystemClock.elapsedRealtime()
-            // Brief grace period right after waking into AOD
-            if (now - sessionResumedElapsedMs < AUTO_CLOSE_GRACE_MS) return
-
             when (event.sensor.type) {
                 Sensor.TYPE_PROXIMITY -> {
-                    val distance = event.values.firstOrNull() ?: proximityMaxRange
-                    isProximityNear = distance < minOf(proximityMaxRange, 3f)
+                    val distance = event.values.firstOrNull() ?: return
+                    if (!distance.isFinite() || distance < 0f) return
+                    val near = distance < minOf(proximityMaxRange, 3f)
+                    if (near == isProximityNear) return
+                    isProximityNear = near
+                    mainHandler.removeCallbacks(proximityDismissRunnable)
                     if (isProximityNear) {
-                        if (autoCloseConditionSinceMs == 0L) autoCloseConditionSinceMs = now
-                        // Schedule direct timer because TYPE_PROXIMITY is an on-change sensor
-                        mainHandler.removeCallbacks(proximityDismissRunnable)
-                        mainHandler.postDelayed(proximityDismissRunnable, AUTO_CLOSE_HOLD_MS)
-                    } else {
-                        mainHandler.removeCallbacks(proximityDismissRunnable)
+                        // Preserve a reading delivered during startup even if the sensor never reports it again.
+                        val graceRemainingMs = (sessionResumedElapsedMs + AUTO_CLOSE_GRACE_MS - now).coerceAtLeast(0L)
+                        mainHandler.postDelayed(proximityDismissRunnable, graceRemainingMs + AUTO_CLOSE_HOLD_MS)
                     }
                 }
 
@@ -176,6 +172,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GRAVITY -> {
+                    if (now - sessionResumedElapsedMs < AUTO_CLOSE_GRACE_MS) return
                     if (event.values.size < 3) return
                     val ax = event.values[0]
                     val ay = event.values[1]
@@ -195,7 +192,7 @@ class MainActivity : ComponentActivity() {
                     val posture = OrientationClassifier.classify(ax = ax, ay = ay, az = az)
                     if (OrientationClassifier.shouldAutoCloseStandBy(
                             posture = posture,
-                            isProximityNear = isProximityNear,
+                            isProximityNear = false, // Proximity has its own hold timer.
                             ambientLux = ambientLux,
                             isStationary = isStationary
                         )
@@ -203,6 +200,7 @@ class MainActivity : ComponentActivity() {
                         if (autoCloseConditionSinceMs == 0L) {
                             autoCloseConditionSinceMs = now
                         } else if (now - autoCloseConditionSinceMs >= AUTO_CLOSE_HOLD_MS) {
+                            StandByRuntimeState.log(this@MainActivity, "Closing AOD, posture=$posture")
                             dismissAodSession()
                         }
                     } else {
@@ -379,9 +377,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun dismissAodSession() {
-        mainHandler.removeCallbacks(proximityDismissRunnable)
+    private fun dismissAodSession(screenAlreadyOff: Boolean = false) {
+        if (isFinishing) return
+        if (!screenAlreadyOff && preferences.settings.value.autoAodEnabled) {
+            StandByRuntimeState.screenOffGuard.onAodDismissed()
+        }
         StandByRuntimeState.markDismissed()
+        stopPostureMonitor()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         finishAndRemoveTask()
     }
@@ -452,6 +454,7 @@ class MainActivity : ComponentActivity() {
 
     private fun stopPostureMonitor() {
         mainHandler.removeCallbacks(proximityDismissRunnable)
+        autoCloseConditionSinceMs = 0L
         if (!postureMonitorRegistered) return
         runCatching { sensorManager.unregisterListener(postureListener) }
         postureMonitorRegistered = false

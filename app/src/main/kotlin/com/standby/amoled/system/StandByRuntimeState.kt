@@ -1,6 +1,9 @@
 package com.standby.amoled.system
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.SystemClock
+import android.util.Log
 
 /**
  * Process-local state shared between MainActivity and StandByAutoTriggerService
@@ -8,6 +11,8 @@ import android.os.SystemClock
  * instead of immediately re-triggering AOD.
  */
 object StandByRuntimeState {
+    // Activity lifecycle and screen broadcasts are both handled on the main thread.
+    internal val screenOffGuard = AodScreenOffGuard()
 
     @Volatile
     var isActivityForeground: Boolean = false
@@ -49,5 +54,36 @@ object StandByRuntimeState {
 
     fun elapsedSinceDismiss(): Long {
         return SystemClock.elapsedRealtime() - lastDismissedElapsedMs
+    }
+
+    internal fun log(context: Context, message: String) {
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            Log.d("OnyxAutoAod", message)
+        }
+    }
+}
+
+internal class AodScreenOffGuard {
+    private enum class State { READY, WAITING_FOR_SCREEN_OFF, WAITING_FOR_SCREEN_ON }
+
+    private var state = State.READY
+
+    fun onAodDismissed() {
+        state = State.WAITING_FOR_SCREEN_OFF
+    }
+
+    fun shouldSuppressScreenOff(): Boolean {
+        if (state == State.READY) return false
+        state = State.WAITING_FOR_SCREEN_ON
+        return true
+    }
+
+    fun onScreenOn() {
+        // SCREEN_ON for the AOD launch can arrive after the activity has dismissed itself.
+        if (state == State.WAITING_FOR_SCREEN_ON) state = State.READY
+    }
+
+    fun onUserPresent() {
+        state = State.READY
     }
 }

@@ -22,6 +22,7 @@ object OrientationClassifier {
     private const val MAX_GRAVITY_DEVIATION = 1.15f
     private const val MAX_SAMPLE_DELTA = 0.85f
     private const val POCKET_DARK_LUX_THRESHOLD = 2.0f
+    private const val PROXIMITY_READING_TIMEOUT_MS = 2_000L
 
     /**
      * Classifies device posture from gravity/accelerometer values (m/s^2).
@@ -119,11 +120,24 @@ object OrientationClassifier {
             posture == PhonePosture.FACE_DOWN
     }
 
-    fun isDefinitiveNonLandscape(posture: PhonePosture, isProximityNear: Boolean): Boolean {
-        return isProximityNear ||
-            posture == PhonePosture.PORTRAIT ||
-            posture == PhonePosture.FACE_DOWN ||
-            posture == PhonePosture.FLAT_UP
+    fun isProximityReadyForStandBy(
+        hasProximitySensor: Boolean,
+        proximityReceived: Boolean,
+        watchElapsedMs: Long
+    ): Boolean {
+        return !hasProximitySensor || proximityReceived ||
+            watchElapsedMs >= PROXIMITY_READING_TIMEOUT_MS
+    }
+
+    fun isDefinitiveNonLandscape(
+        posture: PhonePosture,
+        isProximityNear: Boolean,
+        isStationary: Boolean = true
+    ): Boolean {
+        return isProximityNear || (isStationary &&
+            (posture == PhonePosture.PORTRAIT ||
+                posture == PhonePosture.FACE_DOWN ||
+                posture == PhonePosture.FLAT_UP))
     }
 
     fun shouldEarlyExitSensorWatch(
@@ -131,9 +145,10 @@ object OrientationClassifier {
         isProximityNear: Boolean,
         nonLandscapeHeldMs: Long,
         proximityHoldMs: Long = 350L,
-        postureHoldMs: Long = 1350L
+        postureHoldMs: Long = 1350L,
+        isStationary: Boolean = true
     ): Boolean {
-        if (!isDefinitiveNonLandscape(posture, isProximityNear)) return false
+        if (!isDefinitiveNonLandscape(posture, isProximityNear, isStationary)) return false
         val requiredHoldMs = if (isProximityNear) proximityHoldMs else postureHoldMs
         return nonLandscapeHeldMs >= requiredHoldMs
     }
