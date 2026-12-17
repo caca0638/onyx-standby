@@ -9,7 +9,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            val prefs = StandByPreferences(context)
+            val prefs = StandByPreferences.getInstance(context)
             if (prefs.settings.value.autoAodEnabled) {
                 StandByAutoTriggerService.start(context)
             }

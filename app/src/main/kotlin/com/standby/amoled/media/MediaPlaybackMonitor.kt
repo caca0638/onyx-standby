@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.standby.amoled.system.SystemSettingsHelper
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
@@ -53,7 +55,7 @@ data class MediaPlaybackUiState(
 class MediaPlaybackMonitor(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val appNameCache = ConcurrentHashMap<String, String>()
     private val mediaSessionManager =
         appContext.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
@@ -68,11 +70,7 @@ class MediaPlaybackMonitor(context: Context) {
     private var isListening = false
 
     private var artworkJob: Job? = null
-    @Volatile
-    private var cachedArtworkKey: String? = null
-    @Volatile
     private var cachedTrackKey: String? = null
-    @Volatile
     private var cachedArtwork: ImageBitmap? = null
 
     private val controllerCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
@@ -122,8 +120,7 @@ class MediaPlaybackMonitor(context: Context) {
 
     fun release() {
         stopInternal()
-        workerScope.cancel()
-        cachedArtworkKey = null
+        artworkScope.cancel()
         cachedTrackKey = null
         cachedArtwork = null
     }
@@ -188,7 +185,6 @@ class MediaPlaybackMonitor(context: Context) {
         if (chosen == null) {
             artworkJob?.cancel()
             artworkJob = null
-            cachedArtworkKey = null
             cachedTrackKey = null
             cachedArtwork = null
             _state.value = MediaPlaybackUiState(
@@ -241,22 +237,15 @@ class MediaPlaybackMonitor(context: Context) {
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
-        val artKey = rawArt?.let { "$trackKey|${it.width}x${it.height}|${it.byteCount}" }
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
 
-        val immediateArtwork = when {
-            rawArt == null -> {
-                artworkJob?.cancel()
-                artworkJob = null
-                cachedArtworkKey = null
-                cachedTrackKey = trackKey
-                cachedArtwork = null
-                null
-            }
-            artKey == cachedArtworkKey -> cachedArtwork
-            trackKey == cachedTrackKey -> cachedArtwork
-            else -> null
+        artworkJob?.cancel()
+        artworkJob = null
+        if (rawArt == null) {
+            cachedTrackKey = null
+            cachedArtwork = null
         }
+        val immediateArtwork = cachedArtwork.takeIf { trackKey == cachedTrackKey }
 
         _state.value = MediaPlaybackUiState(
             hasPermission = true,
@@ -272,23 +261,19 @@ class MediaPlaybackMonitor(context: Context) {
             playbackSpeed = playbackSpeed
         )
 
-        if (rawArt != null && artKey != null && artKey != cachedArtworkKey) {
-            cachedTrackKey = trackKey
-            artworkJob?.cancel()
-            artworkJob = workerScope.launch {
-                val processed = runCatching {
-                    downscaleIfNeeded(rawArt, maxDim = 512).asImageBitmap()
-                }.getOrNull() ?: return@launch
-
-                cachedArtworkKey = artKey
+        if (rawArt != null) {
+            artworkJob = artworkScope.launch {
+                val processed = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val scaled = downscaleIfNeeded(rawArt, maxDim = 512)
+                        immediateArtwork?.takeIf { scaled.sameAs(it.asAndroidBitmap()) }
+                            ?: scaled.asImageBitmap()
+                    }.getOrNull()
+                } ?: return@launch
+                // A canceled job cannot publish after a new metadata update or after stop().
+                cachedTrackKey = trackKey
                 cachedArtwork = processed
-                _state.update { current ->
-                    if (current.hasActiveSession && current.title == title && current.artist == artist) {
-                        current.copy(artwork = processed)
-                    } else {
-                        current
-                    }
-                }
+                _state.update { it.copy(artwork = processed) }
             }
         }
     }
@@ -342,9 +327,7 @@ class MediaPlaybackMonitor(context: Context) {
         val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
         val newW = (width * ratio).toInt().coerceAtLeast(1)
         val newH = (height * ratio).toInt().coerceAtLeast(1)
-        return runCatching {
-            Bitmap.createScaledBitmap(bitmap, newW, newH, true)
-        }.getOrDefault(bitmap)
+        return Bitmap.createScaledBitmap(bitmap, newW, newH, true)
     }
 
     fun togglePlayPause() {

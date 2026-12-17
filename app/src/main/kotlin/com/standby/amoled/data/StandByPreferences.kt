@@ -115,7 +115,7 @@ data class StandBySettings(
         )
 }
 
-class StandByPreferences(context: Context) {
+class StandByPreferences private constructor(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _settings = MutableStateFlow(load())
@@ -185,11 +185,11 @@ class StandByPreferences(context: Context) {
         )
     }
 
+    @Synchronized
     fun update(transform: (StandBySettings) -> StandBySettings) {
         val current = _settings.value
         val updated = transform(current)
         if (updated == current) return
-        _settings.value = updated
         prefs.edit {
             putString(KEY_LANGUAGE, updated.language.code)
             putBoolean(KEY_ONBOARDING_COMPLETED, updated.onboardingCompleted)
@@ -233,13 +233,22 @@ class StandByPreferences(context: Context) {
             putBoolean(KEY_GESTURES_ENABLED, updated.gesturesEnabled)
             putString(KEY_SKIPPED_UPDATE_VERSION, updated.skippedUpdateVersion)
         }
+        _settings.value = updated
     }
 
+    @Synchronized
     fun reload() {
         _settings.value = load()
     }
 
     companion object {
+        private var instance: StandByPreferences? = null
+
+        @Synchronized
+        fun getInstance(context: Context): StandByPreferences {
+            return instance ?: StandByPreferences(context.applicationContext).also { instance = it }
+        }
+
         private const val PREFS_NAME = "amoled_standby_prefs"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"

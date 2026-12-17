@@ -56,7 +56,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
         super.onCreate()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-        preferences = StandByPreferences(this)
+        preferences = StandByPreferences.getInstance(this)
         mediaMonitor = MediaPlaybackMonitor(this)
         photoStore = PhotoThemeStore(this).apply { loadExisting() }
     }
@@ -124,11 +124,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        if (::photoStore.isInitialized && ::preferences.isInitialized) {
-            photoStore.loadExisting()
-            val s = preferences.settings.value
-            photoStore.advanceIfDue(s.photoIntervalMinutes, s.photoShuffle)
-        }
+        if (::photoStore.isInitialized) photoStore.loadExisting()
         StandByRuntimeState.markForeground(isAodSession = false)
         window?.let { WindowDisplayHelper.applyLowRefreshRate(it) }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)

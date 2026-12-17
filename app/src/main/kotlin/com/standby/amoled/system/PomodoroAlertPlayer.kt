@@ -10,6 +10,7 @@ import android.media.AudioTrack
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -239,7 +240,12 @@ class PomodoroAlertPlayer(context: Context) {
             } else {
                 VibrationEffect.createWaveform(timings, -1)
             }
-            vibrator.vibrate(effect)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(effect, buildAudioAttributes(AudioAttributes.USAGE_ALARM))
+            }
         }
     }
 

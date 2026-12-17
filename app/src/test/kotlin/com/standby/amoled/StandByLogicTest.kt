@@ -37,10 +37,15 @@ import com.standby.amoled.ui.theme.PhotoPaletteExtractor
 import com.standby.amoled.ui.theme.TextPrimary
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
@@ -858,6 +863,8 @@ class StandByLogicTest {
         val sumsText = "$expectedHash  OnyxStandBy-v2.4.0.apk\n"
         assertEquals(expectedHash, AppUpdateManager.parseExpectedSha256(sumsText, "OnyxStandBy-v2.4.0.apk"))
         assertEquals(null, AppUpdateManager.parseExpectedSha256("not_a_hash  OnyxStandBy-v2.4.0.apk", "OnyxStandBy-v2.4.0.apk"))
+        assertEquals(null, AppUpdateManager.parseExpectedSha256("$expectedHash  OnyxStandBy-v2.4.0.apk.old", "OnyxStandBy-v2.4.0.apk"))
+        assertEquals(expectedHash, AppUpdateManager.parseExpectedSha256("$expectedHash *./OnyxStandBy-v2.4.0.apk", "OnyxStandBy-v2.4.0.apk"))
 
         // Cached APK retention policy: keep fresh downloads across OEM kill during permission grant
         val nowMs = 1_750_000_000_000L
@@ -893,6 +900,27 @@ class StandByLogicTest {
                 assertTrue(s.nightTintLabel(preset).isNotBlank())
             }
         }
+    }
+
+    @Test
+    fun apkTransferDoesNotWriteOrReportBytesReadAfterCancellation() = runTest {
+        val output = ByteArrayOutputStream()
+        val progress = mutableListOf<Long>()
+        val transfer = launch {
+            val transferJob = coroutineContext.job
+            val input = object : ByteArrayInputStream(ByteArray(32 * 1024)) {
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    return super.read(buffer, offset, length).also {
+                        if (pos > 16 * 1024) transferJob.cancel()
+                    }
+                }
+            }
+            AppUpdateManager.copyAndHashApk(input, output) { progress += it }
+        }
+        transfer.join()
+        assertTrue(transfer.isCancelled)
+        assertEquals(16 * 1024, output.size())
+        assertEquals(listOf(16L * 1024), progress)
     }
 
     @Test

@@ -180,7 +180,7 @@ class StandByAutoTriggerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        preferences = StandByPreferences(this)
+        preferences = StandByPreferences.getInstance(this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
 

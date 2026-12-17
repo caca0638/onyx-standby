@@ -16,22 +16,22 @@ class StandByTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        val preferences = StandByPreferences(this)
+        val preferences = StandByPreferences.getInstance(this)
         updateTileState(preferences.settings.value.autoAodEnabled)
     }
 
     override fun onClick() {
         super.onClick()
-        val preferences = StandByPreferences(this)
-        val newEnabled = !preferences.settings.value.autoAodEnabled
-        preferences.update { it.copy(autoAodEnabled = newEnabled) }
+        val preferences = StandByPreferences.getInstance(this)
+        preferences.update { it.copy(autoAodEnabled = !it.autoAodEnabled) }
+        val newEnabled = preferences.settings.value.autoAodEnabled
         StandByAutoTriggerService.syncServiceState(this, newEnabled)
         updateTileState(newEnabled)
     }
 
     private fun updateTileState(enabled: Boolean) {
         val tile = qsTile ?: return
-        val strings = AppStringsProvider.forLanguage(StandByPreferences(this).settings.value.language)
+        val strings = AppStringsProvider.forLanguage(StandByPreferences.getInstance(this).settings.value.language)
         tile.state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (enabled) strings.tileActive else strings.tileInactive

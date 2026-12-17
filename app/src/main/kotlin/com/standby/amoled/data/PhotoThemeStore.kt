@@ -18,15 +18,19 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.standby.amoled.ui.theme.PhotoHarmony
 import com.standby.amoled.ui.theme.PhotoPaletteExtractor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -203,9 +207,8 @@ class PhotoThemeStore(context: Context) {
         }
     }
 
-    fun advanceIfDue(intervalMinutes: Int, shuffle: Boolean = false) {
-        if (intervalMinutes <= 0) return
-        scope.launch {
+    suspend fun advanceIfDue(intervalMinutes: Int, shuffle: Boolean) {
+        withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 val lastChange = prefs.getLong(KEY_LAST_PHOTO_CHANGE_MS, 0L)
                 if (computeSlideshowDelayMs(intervalMinutes, lastChange, System.currentTimeMillis()) == 0L) {
@@ -215,34 +218,34 @@ class PhotoThemeStore(context: Context) {
         }
     }
 
-    fun remainingSlideshowDelayMs(
-        intervalMinutes: Int,
-        nowEpochMs: Long = System.currentTimeMillis()
-    ): Long {
-        if (intervalMinutes <= 0) return Long.MAX_VALUE
-        val lastChange = prefs.getLong(KEY_LAST_PHOTO_CHANGE_MS, 0L)
-        if (lastChange <= 0L) {
-            prefs.edit().putLong(KEY_LAST_PHOTO_CHANGE_MS, nowEpochMs).apply()
-            return intervalMinutes * 60_000L
+    suspend fun remainingSlideshowDelayMs(intervalMinutes: Int): Long = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val now = System.currentTimeMillis()
+            val lastChange = prefs.getLong(KEY_LAST_PHOTO_CHANGE_MS, 0L)
+            if (lastChange <= 0L || lastChange > now) recordSlideshowAttempt(now)
+            computeSlideshowDelayMs(intervalMinutes, lastChange, now)
         }
-        return computeSlideshowDelayMs(intervalMinutes, lastChange, nowEpochMs)
     }
 
-    private fun advanceNextLocked(shuffle: Boolean) {
-        if (albumEntries.size > 1) {
-            val currentId = _activeFrame.value?.id
+    private suspend fun advanceNextLocked(shuffle: Boolean) {
+        val currentId = _activeFrame.value?.id
+        val advanced = if (albumEntries.size > 1) {
             val currentIndex = albumEntries.indexOfFirst { it.first == currentId }
             val nextIndex = nextPhotoIndex(currentIndex, albumEntries.size, shuffle)
-            activateAlbumIndexLocked(nextIndex, markChanged = true)
-            return
+            activateAlbumIndexLocked(nextIndex, markChanged = true, skipId = currentId)
+        } else if (albumEntries.isEmpty() && _items.value.size > 1) {
+            val list = _items.value
+            val currentIndex = list.indexOfFirst { it.id == currentId }
+            val nextIndex = nextPhotoIndex(currentIndex, list.size, shuffle)
+            refreshLocked(preferredId = list[nextIndex].id, markChanged = true, skipId = currentId)
+        } else {
+            false
         }
+        if (!advanced) recordSlideshowAttempt(System.currentTimeMillis())
+    }
 
-        val list = _items.value
-        if (list.size <= 1) return
-        val currentId = _activeFrame.value?.id
-        val currentIndex = list.indexOfFirst { it.id == currentId }
-        val nextIndex = nextPhotoIndex(currentIndex, list.size, shuffle)
-        refreshLocked(preferredId = list[nextIndex].id, markChanged = true)
+    private fun recordSlideshowAttempt(nowEpochMs: Long) {
+        prefs.edit().putLong(KEY_LAST_PHOTO_CHANGE_MS, nowEpochMs).apply()
     }
 
     fun removePhoto(id: String) {
@@ -318,97 +321,73 @@ class PhotoThemeStore(context: Context) {
         }
     }
 
-    private fun refreshLocked(preferredId: String?, markChanged: Boolean) {
+    private suspend fun refreshLocked(preferredId: String?, markChanged: Boolean, skipId: String? = null): Boolean {
         val files = listWallpaperFiles()
         if (files.isEmpty()) {
             thumbnailCache.clear()
             cachedFrame = null
             _items.value = emptyList()
             _activeFrame.value = null
-            return
+            return false
         }
 
         loadPickedThumbnailsOnlyLocked()
 
         val startIndex = files.indexOfFirst { it.name == preferredId }.coerceAtLeast(0)
         val existing = cachedFrame
-        val firstCandidate = files[startIndex]
-        if (existing != null && existing.id == firstCandidate.name) {
-            prefs.edit().apply {
-                putString(KEY_ACTIVE_PHOTO_ID, firstCandidate.name)
-                if (markChanged || !prefs.contains(KEY_LAST_PHOTO_CHANGE_MS)) {
-                    putLong(KEY_LAST_PHOTO_CHANGE_MS, System.currentTimeMillis())
-                }
-            }.apply()
-            _activeFrame.value = existing
-            return
-        }
-
-        // Skip unreadable/corrupted entries instead of collapsing to black
-        val attempts = minOf(files.size, MAX_DECODE_FALLBACK_ATTEMPTS)
-        for (offset in 0 until attempts) {
+        for (offset in files.indices) {
+            currentCoroutineContext().ensureActive()
             val candidate = files[(startIndex + offset) % files.size]
-            val fullBitmap = decodeSampledBitmap(candidate, MAX_LONG_EDGE_PX) ?: continue
-            val harmony = PhotoPaletteExtractor.extractFromBitmap(fullBitmap)
-            val frame = ActivePhotoFrame(
-                id = candidate.name,
-                bitmap = fullBitmap.asImageBitmap(),
-                harmony = harmony
-            )
-            cachedFrame = frame
-            prefs.edit().apply {
-                putString(KEY_ACTIVE_PHOTO_ID, candidate.name)
-                if (markChanged || !prefs.contains(KEY_LAST_PHOTO_CHANGE_MS)) {
-                    putLong(KEY_LAST_PHOTO_CHANGE_MS, System.currentTimeMillis())
-                }
-            }.apply()
-            _activeFrame.value = frame
-            return
+            if (candidate.name == skipId) continue
+            val frame = if (existing?.id == candidate.name) {
+                existing
+            } else {
+                val bitmap = decodeSampledBitmap(candidate, MAX_LONG_EDGE_PX) ?: continue
+                createPhotoFrame(candidate.name, bitmap)
+            }
+            currentCoroutineContext().ensureActive()
+            publishFrame(frame, markChanged)
+            return true
         }
-        cachedFrame = null
-        _activeFrame.value = null
+        if (skipId == null) publishFrame(null, markChanged)
+        return false
     }
 
-    private fun activateAlbumIndexLocked(startIndex: Int, markChanged: Boolean) {
-        if (albumEntries.isEmpty()) {
-            _activeFrame.value = null
-            return
-        }
-        val firstEntry = albumEntries[startIndex]
+    private suspend fun activateAlbumIndexLocked(startIndex: Int, markChanged: Boolean, skipId: String? = null): Boolean {
         val existing = cachedFrame
-        if (existing != null && existing.id == firstEntry.first) {
-            prefs.edit().apply {
-                putString(KEY_ACTIVE_PHOTO_ID, firstEntry.first)
-                if (markChanged || !prefs.contains(KEY_LAST_PHOTO_CHANGE_MS)) {
-                    putLong(KEY_LAST_PHOTO_CHANGE_MS, System.currentTimeMillis())
-                }
-            }.apply()
-            _activeFrame.value = existing
-            return
-        }
-
-        val attempts = minOf(albumEntries.size, MAX_DECODE_FALLBACK_ATTEMPTS)
-        for (offset in 0 until attempts) {
+        for (offset in albumEntries.indices) {
+            currentCoroutineContext().ensureActive()
             val (docId, docUri) = albumEntries[(startIndex + offset) % albumEntries.size]
-            val bmp = decodeUriToBitmap(docUri) ?: continue
-            val harmony = PhotoPaletteExtractor.extractFromBitmap(bmp)
-            val frame = ActivePhotoFrame(
-                id = docId,
-                bitmap = bmp.asImageBitmap(),
-                harmony = harmony
-            )
-            cachedFrame = frame
+            if (docId == skipId) continue
+            val frame = if (existing?.id == docId) {
+                existing
+            } else {
+                val bitmap = decodeUriToBitmap(docUri) ?: continue
+                createPhotoFrame(docId, bitmap)
+            }
+            currentCoroutineContext().ensureActive()
+            publishFrame(frame, markChanged)
+            return true
+        }
+        if (skipId == null) publishFrame(null, markChanged)
+        return false
+    }
+
+    private fun createPhotoFrame(id: String, bitmap: Bitmap): ActivePhotoFrame {
+        return ActivePhotoFrame(id, bitmap.asImageBitmap(), PhotoPaletteExtractor.extractFromBitmap(bitmap))
+    }
+
+    private fun publishFrame(frame: ActivePhotoFrame?, markChanged: Boolean) {
+        cachedFrame = frame
+        if (frame != null) {
             prefs.edit().apply {
-                putString(KEY_ACTIVE_PHOTO_ID, docId)
+                putString(KEY_ACTIVE_PHOTO_ID, frame.id)
                 if (markChanged || !prefs.contains(KEY_LAST_PHOTO_CHANGE_MS)) {
                     putLong(KEY_LAST_PHOTO_CHANGE_MS, System.currentTimeMillis())
                 }
             }.apply()
-            _activeFrame.value = frame
-            return
         }
-        cachedFrame = null
-        _activeFrame.value = null
+        _activeFrame.value = frame
     }
 
     private fun scanAlbumImages(treeUri: Uri): List<Pair<String, Uri>> {
@@ -449,11 +428,18 @@ class PhotoThemeStore(context: Context) {
         return compressAndRecycle(bitmap, outFile)
     }
 
-    private fun decodeUriToBitmap(uri: Uri): Bitmap? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            decodeWithImageDecoder(uri)?.let { return it }
+    private fun decodeUriToBitmap(uri: Uri): Bitmap? = try {
+        val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decodeWithImageDecoder(uri)
+        } else {
+            null
         }
-        return decodeUriWithBitmapFactory(uri)
+        decoded ?: decodeUriWithBitmapFactory(uri)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Log.w(TAG, "Skipping unreadable photo", exception)
+        null
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
@@ -570,7 +556,6 @@ class PhotoThemeStore(context: Context) {
     companion object {
         const val MAX_PHOTOS = 50
         private const val MAX_THUMBNAIL_CACHE = 24
-        private const val MAX_DECODE_FALLBACK_ATTEMPTS = 5
         private const val TAG = "PhotoThemeStore"
         private const val MAX_LONG_EDGE_PX = 1440
         private const val THUMB_SIZE_PX = 160

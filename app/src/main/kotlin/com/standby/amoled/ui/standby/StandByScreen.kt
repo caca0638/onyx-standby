@@ -116,6 +116,7 @@ import com.standby.amoled.ui.theme.NightPaletteHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.cos
@@ -538,17 +539,18 @@ fun StandByScreen(
 
     // Wall-clock persistent photo slideshow loop (0 idle GPU frames in AOD; catches up immediately on wake)
     val totalPhotoCount = albumInfo?.photoCount ?: photoItems.size
+    val slideshowEnabled = settings.backgroundMode == BackgroundMode.PHOTO
     LaunchedEffect(
+        photoStore,
         isLifecycleResumed,
-        isPhotoBackgroundActive,
+        slideshowEnabled,
         isAodDimmed,
         settings.photoIntervalMinutes,
         settings.photoShuffle,
-        totalPhotoCount,
-        activePhotoFrame?.id
+        totalPhotoCount
     ) {
         if (!isLifecycleResumed ||
-            !isPhotoBackgroundActive ||
+            !slideshowEnabled ||
             isAodDimmed ||
             settings.photoIntervalMinutes <= 0 ||
             totalPhotoCount <= 1 ||
@@ -556,16 +558,15 @@ fun StandByScreen(
         ) {
             return@LaunchedEffect
         }
-        val waitMs = photoStore.remainingSlideshowDelayMs(settings.photoIntervalMinutes)
-        if (waitMs > 0L) {
-            delay(waitMs)
+        while (isActive) {
+            delay(photoStore.remainingSlideshowDelayMs(settings.photoIntervalMinutes))
+            photoStore.advanceIfDue(settings.photoIntervalMinutes, shuffle = settings.photoShuffle)
         }
-        photoStore.advanceNext(shuffle = settings.photoShuffle)
     }
 
-    // Single-sleep Pomodoro completion watcher (works on all pages, Auto-AOD & DreamService with 0 idle GPU frames)
-    LaunchedEffect(pomodoroState.isRunning, pomodoroState.endElapsedMs, isLifecycleResumed) {
-        if (!pomodoroState.isRunning || !isLifecycleResumed) return@LaunchedEffect
+    // Keep the single completion delay active when the host goes into the background.
+    LaunchedEffect(pomodoroState.isRunning, pomodoroState.endElapsedMs) {
+        if (!pomodoroState.isRunning) return@LaunchedEffect
         val remaining = pomodoroState.remainingMs(SystemClock.elapsedRealtime())
         if (remaining > 0L) {
             delay(remaining)
@@ -593,7 +594,7 @@ fun StandByScreen(
                 else -> currentStrings.pomodoro.breakDoneBanner
             }
             pomodoroBannerTrigger++
-            if (isAodSession) {
+            if (isAodSession && isLifecycleResumed) {
                 isAodAwake = true
                 hudTrigger++
             }
@@ -1035,15 +1036,12 @@ fun StandByScreen(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     // Quick one-tap clock style cycler
-                    IconButton(
-                        onClick = {
-                            val nextStyle = settings.clockStyle.next()
-                            preferences.update { it.copy(clockStyle = nextStyle) }
-                            styleToastLabel = strings.clockStyleLabel(nextStyle)
-                            styleToastTrigger++
-                            hudTrigger++
-                        }
-                    ) {
+                    IconButton(onClick = {
+                        preferences.update { it.copy(clockStyle = it.clockStyle.next()) }
+                        styleToastLabel = strings.clockStyleLabel(preferences.settings.value.clockStyle)
+                        styleToastTrigger++
+                        hudTrigger++
+                    }) {
                         Icon(
                             imageVector = Icons.Rounded.Schedule,
                             contentDescription = "${strings.clockStylePrefix}: ${strings.clockStyleLabel(settings.clockStyle)}",
@@ -1199,18 +1197,16 @@ fun StandByScreen(
                     null
                 },
                 onUpdateSettings = { transform ->
-                    val beforeAutoAod = settings.autoAodEnabled
-                    val beforeAutoClose = settings.autoCloseOnPortrait
-                    val beforeLanguage = settings.language
+                    val before = preferences.settings.value
                     preferences.update(transform)
                     val updated = preferences.settings.value
-                    if (beforeAutoAod != updated.autoAodEnabled) {
+                    if (before.autoAodEnabled != updated.autoAodEnabled) {
                         onAutoAodEnabledChanged(updated.autoAodEnabled)
                     }
-                    if (beforeAutoClose != updated.autoCloseOnPortrait) {
+                    if (before.autoCloseOnPortrait != updated.autoCloseOnPortrait) {
                         onAutoCloseOnPortraitChanged(updated.autoCloseOnPortrait)
                     }
-                    if (beforeLanguage != updated.language) {
+                    if (before.language != updated.language) {
                         StandByTileService.requestTileSync(context)
                         StandByAutoTriggerService.refreshLanguage(context)
                     }

@@ -18,16 +18,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -138,37 +147,28 @@ class AppUpdateManager(context: Context) {
                 val json = fetchTextFromGitHub(LATEST_RELEASE_API_URL)
                 parseReleaseJson(json)
             }
-            val release = fetched.getOrNull()
-            if (fetched.isFailure) {
-                if (manual) {
-                    _state.value = AppUpdateUiState.Error(
-                        release = null,
-                        messageKey = UpdateErrorKind.NETWORK,
-                        showDialog = false
-                    )
+            withContext(Dispatchers.Main.immediate) {
+                if (fetched.isFailure) {
+                    if (manual) {
+                        _state.value = AppUpdateUiState.Error(
+                            release = null,
+                            messageKey = UpdateErrorKind.NETWORK,
+                            showDialog = false
+                        )
+                    }
+                    return@withContext
                 }
-                return@launch
-            }
-
-            prefs.edit().putLong(KEY_LAST_CHECK_EPOCH_MS, System.currentTimeMillis()).apply()
-
-            if (release != null && isNewerVersion(release.versionName, currentVersion)) {
-                val shouldShow = if (manual) {
-                    true
-                } else {
-                    shouldAutoPrompt(
-                        remoteVersion = release.versionName,
+                prefs.edit().putLong(KEY_LAST_CHECK_EPOCH_MS, System.currentTimeMillis()).apply()
+                val release = fetched.getOrNull()
+                if (release != null && isNewerVersion(release.versionName, currentVersion)) {
+                    _state.value = AppUpdateUiState.Available(
                         currentVersion = currentVersion,
-                        skippedVersion = skippedVersion
+                        release = release,
+                        showDialog = manual || shouldAutoPrompt(release.versionName, currentVersion, skippedVersion)
                     )
+                } else if (manual) {
+                    _state.value = AppUpdateUiState.UpToDate(currentVersion)
                 }
-                _state.value = AppUpdateUiState.Available(
-                    currentVersion = currentVersion,
-                    release = release,
-                    showDialog = shouldShow
-                )
-            } else if (manual) {
-                _state.value = AppUpdateUiState.UpToDate(currentVersion)
             }
         }
     }
@@ -190,112 +190,92 @@ class AppUpdateManager(context: Context) {
     }
 
     fun downloadAndInstall(release: UpdateReleaseInfo) {
-        downloadJob?.cancel()
+        if (downloadJob?.isActive == true) return
+        checkJob?.cancel()
+        val sumsUrl = release.sha256SumsUrl
+        if (sumsUrl == null) {
+            _state.value = AppUpdateUiState.Error(release, UpdateErrorKind.VERIFICATION_FAILED, showDialog = true)
+            return
+        }
+        _state.value = AppUpdateUiState.Downloading(
+            release = release,
+            progressPercent = 0,
+            downloadedBytes = 0L,
+            totalBytes = release.apkSizeBytes.coerceAtLeast(0L)
+        )
         downloadJob = scope.launch {
-            val updatesDir = File(appContext.cacheDir, UPDATES_DIR_NAME)
-            if (!updatesDir.exists()) {
-                updatesDir.mkdirs()
-            }
-            val safeFileName = File(release.apkFileName).name.ifBlank { "OnyxStandBy-update.apk" }
-            val finalFile = File(updatesDir, safeFileName)
-            val partFile = File(updatesDir, "$safeFileName.part")
-
-            _state.value = AppUpdateUiState.Downloading(
-                release = release,
-                progressPercent = 0,
-                downloadedBytes = 0L,
-                totalBytes = release.apkSizeBytes.coerceAtLeast(0L)
-            )
-
             try {
-                if (!isTrustedGitHubUrl(release.apkDownloadUrl)) {
-                    throw SecurityException("Untrusted download host")
-                }
-
-                val conn = openTrustedConnection(release.apkDownloadUrl, acceptHeader = "application/octet-stream")
-                val actualSha256 = try {
-                    val code = conn.responseCode
-                    if (code !in 200..299) {
-                        throw IllegalStateException("HTTP $code")
-                    }
-                    val totalBytes = conn.contentLengthLong.takeIf { it > 0L }
-                        ?: release.apkSizeBytes.coerceAtLeast(0L)
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    val buffer = ByteArray(16 * 1024)
-                    var downloaded = 0L
-                    var lastEmittedPct = -1
-                    var lastEmitMs = 0L
-
-                    BufferedInputStream(conn.inputStream).use { input ->
-                        FileOutputStream(partFile).use { output ->
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                output.write(buffer, 0, read)
-                                digest.update(buffer, 0, read)
-                                downloaded += read
-
-                                val nowMs = SystemClock.elapsedRealtime()
-                                val pct = if (totalBytes > 0L) {
-                                    ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                } else {
-                                    0
-                                }
-                                if (pct - lastEmittedPct >= 5 || nowMs - lastEmitMs >= 150L) {
-                                    lastEmittedPct = pct
-                                    lastEmitMs = nowMs
-                                    _state.value = AppUpdateUiState.Downloading(
-                                        release = release,
-                                        progressPercent = pct,
-                                        downloadedBytes = downloaded,
-                                        totalBytes = totalBytes
-                                    )
-                                }
-                            }
-                            output.flush()
-                        }
-                    }
-                    digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
-                } finally {
-                    conn.disconnect()
-                }
-
-                val sumsUrl = release.sha256SumsUrl
-                if (sumsUrl != null) {
-                    _state.value = AppUpdateUiState.Verifying(release)
+                downloadMutex.withLock {
+                    val safeFileName = File(release.apkFileName).name
                     val sumsText = fetchTextFromGitHub(sumsUrl, acceptHeader = "text/plain, */*")
                     val expectedSha256 = parseExpectedSha256(sumsText, safeFileName)
-                    if (expectedSha256 == null || !expectedSha256.equals(actualSha256, ignoreCase = true)) {
-                        runCatching { partFile.delete() }
-                        _state.value = AppUpdateUiState.Error(
-                            release = release,
-                            messageKey = UpdateErrorKind.VERIFICATION_FAILED,
-                            showDialog = true
-                        )
-                        return@launch
+                    if (expectedSha256 == null) {
+                        publishDownloadState(AppUpdateUiState.Error(release, UpdateErrorKind.VERIFICATION_FAILED, true))
+                        return@withLock
+                    }
+                    val verifiedApk = downloadVerifiedApk(release, safeFileName, expectedSha256)
+                    if (verifiedApk == null) {
+                        publishDownloadState(AppUpdateUiState.Error(release, UpdateErrorKind.VERIFICATION_FAILED, true))
+                        return@withLock
+                    }
+                    withContext(Dispatchers.Main.immediate) { triggerInstall(release, verifiedApk) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                publishDownloadState(AppUpdateUiState.Error(release, UpdateErrorKind.NETWORK, showDialog = true))
+            }
+        }
+    }
+
+    private suspend fun publishDownloadState(state: AppUpdateUiState) {
+        withContext(Dispatchers.Main.immediate) { _state.value = state }
+    }
+
+    private suspend fun downloadVerifiedApk(
+        release: UpdateReleaseInfo,
+        fileName: String,
+        expectedSha256: String
+    ): File? {
+        val updatesDir = File(appContext.cacheDir, UPDATES_DIR_NAME)
+        updatesDir.mkdirs()
+        val partFile = File.createTempFile("onyx-", ".part", updatesDir)
+        try {
+            val conn = openTrustedConnection(release.apkDownloadUrl, acceptHeader = "application/octet-stream")
+            val actualSha256 = try {
+                val code = conn.responseCode
+                if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes.coerceAtLeast(0L)
+                var lastPercent = -1
+                var lastEmitMs = 0L
+                BufferedInputStream(conn.inputStream).use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        copyAndHashApk(input, output) { downloaded ->
+                            val nowMs = SystemClock.elapsedRealtime()
+                            val percent = if (totalBytes > 0L) {
+                                ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                            } else {
+                                0
+                            }
+                            if (percent - lastPercent >= 5 || nowMs - lastEmitMs >= 150L) {
+                                lastPercent = percent
+                                lastEmitMs = nowMs
+                                publishDownloadState(AppUpdateUiState.Downloading(release, percent, downloaded, totalBytes))
+                            }
+                        }
                     }
                 }
-
-                if (finalFile.exists()) {
-                    runCatching { finalFile.delete() }
-                }
-                if (!partFile.renameTo(finalFile)) {
-                    partFile.copyTo(finalFile, overwrite = true)
-                    runCatching { partFile.delete() }
-                }
-
-                triggerInstall(release, finalFile)
-            } catch (cancelled: CancellationException) {
-                runCatching { partFile.delete() }
-                throw cancelled
-            } catch (_: Throwable) {
-                runCatching { partFile.delete() }
-                _state.value = AppUpdateUiState.Error(
-                    release = release,
-                    messageKey = UpdateErrorKind.NETWORK,
-                    showDialog = true
-                )
+            } finally {
+                conn.disconnect()
             }
+            publishDownloadState(AppUpdateUiState.Verifying(release))
+            if (actualSha256 != expectedSha256) return null
+            currentCoroutineContext().ensureActive()
+            val finalFile = File(updatesDir, fileName)
+            Files.move(partFile.toPath(), finalFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            return finalFile
+        } finally {
+            partFile.delete()
         }
     }
 
@@ -480,7 +460,8 @@ class AppUpdateManager(context: Context) {
         private const val READ_TIMEOUT_MS = 10_000
         private const val MAX_REDIRECTS = 5
 
-        private val SHA256_REGEX = Regex("\\b([0-9a-fA-F]{64})\\b")
+        private val downloadMutex = Mutex()
+        private val SHA256_LINE = Regex("([0-9a-fA-F]{64})[ \\t]+\\*?(.+)")
 
         private fun resolveCurrentVersion(context: Context): String {
             return runCatching {
@@ -644,18 +625,35 @@ class AppUpdateManager(context: Context) {
         }
 
         internal fun parseExpectedSha256(sumsText: String, apkFileName: String): String? {
-            if (sumsText.isBlank() || apkFileName.isBlank()) return null
+            if (apkFileName.isBlank()) return null
             for (rawLine in sumsText.lineSequence()) {
-                val line = rawLine.trim()
-                if (line.isEmpty()) continue
-                if (line.contains(apkFileName, ignoreCase = true)) {
-                    val match = SHA256_REGEX.find(line)
-                    if (match != null) {
-                        return match.groupValues[1].lowercase()
-                    }
+                val match = SHA256_LINE.matchEntire(rawLine.trim()) ?: continue
+                if (match.groupValues[2].removePrefix("./") == apkFileName) {
+                    return match.groupValues[1].lowercase(Locale.ROOT)
                 }
             }
             return null
+        }
+
+        internal suspend fun copyAndHashApk(
+            input: InputStream,
+            output: OutputStream,
+            onProgress: suspend (Long) -> Unit
+        ): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(16 * 1024)
+            var downloaded = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = input.read(buffer)
+                currentCoroutineContext().ensureActive()
+                if (read < 0) break
+                output.write(buffer, 0, read)
+                digest.update(buffer, 0, read)
+                downloaded += read
+                onProgress(downloaded)
+            }
+            return digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
         }
     }
 }

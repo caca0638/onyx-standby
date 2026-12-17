@@ -236,7 +236,7 @@ class MainActivity : ComponentActivity() {
 
         hideSystemBars()
 
-        preferences = StandByPreferences(this)
+        preferences = StandByPreferences.getInstance(this)
         mediaMonitor = MediaPlaybackMonitor(this)
         photoStore = PhotoThemeStore(this).apply { loadExisting() }
         updateManager = AppUpdateManager(this).apply { cleanupOldCachedApks() }
