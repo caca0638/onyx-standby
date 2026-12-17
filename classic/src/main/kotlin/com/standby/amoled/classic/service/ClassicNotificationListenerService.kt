@@ -1,5 +1,6 @@
 package com.standby.amoled.classic.service
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
@@ -55,17 +56,30 @@ object ClassicBadgeRegistry {
     }
 
     fun openNotification(context: Context, entry: ClassicNotificationEntry?, packageName: String) {
-        val sent = runCatching {
-            entry?.contentIntent?.send()
-            entry?.contentIntent != null
-        }.getOrDefault(false)
-        if (!sent) {
-            runCatching {
-                val launch = context.packageManager.getLaunchIntentForPackage(packageName)
-                if (launch != null) {
-                    launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(launch)
+        val pendingIntent = entry?.contentIntent
+        if (pendingIntent != null) {
+            val sent = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    }
+                    val options = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(mode)
+                    pendingIntent.send(context, 0, null, null, null, null, options.toBundle())
+                } else {
+                    pendingIntent.send()
                 }
+            }.isSuccess
+            if (sent) return
+        }
+        runCatching {
+            val launch = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (launch != null) {
+                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launch)
             }
         }
     }
@@ -118,6 +132,7 @@ class ClassicNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         if (ClassicBadgeRegistry.activeService === this) {
             ClassicBadgeRegistry.activeService = null
+            ClassicBadgeRegistry.publish(ClassicBadgeSummary())
         }
         super.onListenerDisconnected()
     }
@@ -126,6 +141,7 @@ class ClassicNotificationListenerService : NotificationListenerService() {
         mainHandler.removeCallbacksAndMessages(null)
         if (ClassicBadgeRegistry.activeService === this) {
             ClassicBadgeRegistry.activeService = null
+            ClassicBadgeRegistry.publish(ClassicBadgeSummary())
         }
         super.onDestroy()
     }
