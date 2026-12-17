@@ -51,7 +51,6 @@ class StandByAutoTriggerService : Service() {
     private var proximityReceived = false
     private var proximityMaxRange = 5f
     private var ambientLux: Float? = null
-    private var watchStartedElapsedMs = 0L
     private var stillLandscapeSinceElapsedMs = 0L
     private var prevAx: Float? = null
     private var prevAy: Float? = null
@@ -127,8 +126,7 @@ class StandByAutoTriggerService : Service() {
 
                     val proximityReady = OrientationClassifier.isProximityReadyForStandBy(
                         hasProximitySensor = hasProximitySensor,
-                        proximityReceived = proximityReceived,
-                        watchElapsedMs = now - watchStartedElapsedMs
+                        proximityReceived = proximityReceived
                     )
 
                     if (OrientationClassifier.shouldTriggerStandBy(
@@ -268,18 +266,7 @@ class StandByAutoTriggerService : Service() {
             return
         }
         preferences.reload()
-        val settings = preferences.settings.value
-
-        val eligible = OrientationClassifier.isEligibleForScreenOffTrigger(
-            autoAodEnabled = settings.autoAodEnabled,
-            chargingOnly = settings.autoAodChargingOnly,
-            isCharging = BatteryMonitor.isCurrentlyCharging(this),
-            wasStandByForeground = StandByRuntimeState.wasRecentlyInForeground(),
-            elapsedSinceDismissMs = StandByRuntimeState.elapsedSinceDismiss(),
-            lowBatteryGuardEnabled = settings.lowBatteryGuardEnabled,
-            batteryLevelPercent = BatteryMonitor.getCurrentBatteryLevelPercent(this)
-        )
-        if (!eligible) {
+        if (!isAutoAodEligible()) {
             StandByRuntimeState.log(this, "Screen off ineligible for Auto-AOD")
             return
         }
@@ -292,6 +279,19 @@ class StandByAutoTriggerService : Service() {
 
         StandByRuntimeState.log(this, "Screen off, starting sensor check")
         startSensorWatch()
+    }
+
+    private fun isAutoAodEligible(): Boolean {
+        val settings = preferences.settings.value
+        return OrientationClassifier.isEligibleForScreenOffTrigger(
+            autoAodEnabled = settings.autoAodEnabled,
+            chargingOnly = settings.autoAodChargingOnly,
+            isCharging = BatteryMonitor.isCurrentlyCharging(this),
+            wasStandByForeground = StandByRuntimeState.wasRecentlyInForeground(),
+            elapsedSinceDismissMs = StandByRuntimeState.elapsedSinceDismiss(),
+            lowBatteryGuardEnabled = settings.lowBatteryGuardEnabled,
+            batteryLevelPercent = BatteryMonitor.getCurrentBatteryLevelPercent(this)
+        )
     }
 
     private fun startSensorWatch() {
@@ -310,7 +310,6 @@ class StandByAutoTriggerService : Service() {
         proximityReceived = false
         proximityMaxRange = proximitySensor?.maximumRange ?: 5f
         ambientLux = null
-        watchStartedElapsedMs = SystemClock.elapsedRealtime()
         stillLandscapeSinceElapsedMs = 0L
         prevAx = null
         prevAy = null
@@ -380,6 +379,11 @@ class StandByAutoTriggerService : Service() {
         // Double-check screen is still off before waking into AOD
         if (powerManager.isInteractive) {
             StandByRuntimeState.log(this, "Auto-AOD wake canceled, screen already interactive")
+            return
+        }
+
+        if (!isAutoAodEligible()) {
+            StandByRuntimeState.log(this, "Auto-AOD wake canceled, eligibility changed during sensor check")
             return
         }
 

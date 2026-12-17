@@ -22,7 +22,6 @@ object OrientationClassifier {
     private const val MAX_GRAVITY_DEVIATION = 1.15f
     private const val MAX_SAMPLE_DELTA = 0.85f
     private const val POCKET_DARK_LUX_THRESHOLD = 2.0f
-    private const val PROXIMITY_READING_TIMEOUT_MS = 2_000L
 
     /**
      * Classifies device posture from gravity/accelerometer values (m/s^2).
@@ -122,11 +121,9 @@ object OrientationClassifier {
 
     fun isProximityReadyForStandBy(
         hasProximitySensor: Boolean,
-        proximityReceived: Boolean,
-        watchElapsedMs: Long
+        proximityReceived: Boolean
     ): Boolean {
-        return !hasProximitySensor || proximityReceived ||
-            watchElapsedMs >= PROXIMITY_READING_TIMEOUT_MS
+        return !hasProximitySensor || proximityReceived
     }
 
     fun isDefinitiveNonLandscape(

@@ -204,11 +204,10 @@ class StandByLogicTest {
     }
 
     @Test
-    fun autoAodWaitsForProximityWhenAvailableAndBoundsTheWait() {
-        assertTrue(OrientationClassifier.isProximityReadyForStandBy(false, false, 0L))
-        assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, true, 1_200L))
-        assertFalse(OrientationClassifier.isProximityReadyForStandBy(true, false, 1_200L))
-        assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, false, 2_000L))
+    fun autoAodRequiresAProximityReadingOnlyWhenTheSensorExists() {
+        assertTrue(OrientationClassifier.isProximityReadyForStandBy(false, false))
+        assertFalse(OrientationClassifier.isProximityReadyForStandBy(true, false))
+        assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, true))
         assertFalse(OrientationClassifier.shouldTriggerStandBy(PhonePosture.LANDSCAPE, isProximityNear = true))
     }
 
