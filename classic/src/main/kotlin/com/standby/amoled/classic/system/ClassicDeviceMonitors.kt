@@ -29,6 +29,11 @@ data class ClassicBatteryInfo(
     val isFull: Boolean = false
 )
 
+internal data class ClassicNextAlarm(
+    val label: String,
+    val isCalendarReminder: Boolean = false
+)
+
 data class ClassicMediaInfo(
     val hasPermission: Boolean = false,
     val isLegacyApi19Mode: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP,
@@ -77,45 +82,61 @@ object ClassicDeviceQueries {
             .onFailure { runCatching { context.startActivity(fallback) } }
     }
 
-    fun queryNextAlarmLabel(
+    internal fun queryNextAlarm(
         context: Context,
         use24Hour: Boolean,
         amLabel: String,
         pmLabel: String
-    ): String? {
+    ): ClassicNextAlarm? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            val triggerMs = Api21AlarmHelper.nextAlarmTriggerMs(context) ?: return null
-            val cal = Calendar.getInstance().apply { timeInMillis = triggerMs }
-            val hour24 = cal.get(Calendar.HOUR_OF_DAY)
-            val minute = cal.get(Calendar.MINUTE)
-            return if (use24Hour) {
-                "${ClassicClockMath.formatTwoDigits(hour24)}:${ClassicClockMath.formatTwoDigits(minute)}"
-            } else {
-                val h12 = when {
-                    hour24 == 0 -> 12
-                    hour24 > 12 -> hour24 - 12
-                    else -> hour24
-                }
-                val suffix = if (hour24 >= 12) pmLabel else amLabel
-                "$h12:${ClassicClockMath.formatTwoDigits(minute)} $suffix"
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            val raw = Settings.System.getString(
-                context.contentResolver,
-                Settings.System.NEXT_ALARM_FORMATTED
-            )?.trim().orEmpty()
-            return raw.ifEmpty { null }
+            return Api21AlarmHelper.nextAlarm(context, use24Hour, amLabel, pmLabel)
         }
+        @Suppress("DEPRECATION")
+        val raw = Settings.System.getString(
+            context.contentResolver,
+            Settings.System.NEXT_ALARM_FORMATTED
+        )?.trim().orEmpty()
+        return raw.takeIf { it.isNotEmpty() }?.let { ClassicNextAlarm(label = it) }
+    }
+
+    internal fun isCalendarReminderSource(creatorPackage: String?): Boolean = when (creatorPackage) {
+        "com.android.providers.calendar",
+        "com.android.calendar",
+        "com.google.android.calendar",
+        "com.samsung.android.calendar" -> true
+        else -> false
     }
 }
 
 @android.annotation.TargetApi(Build.VERSION_CODES.LOLLIPOP)
 private object Api21AlarmHelper {
-    fun nextAlarmTriggerMs(context: Context): Long? {
+    fun nextAlarm(
+        context: Context,
+        use24Hour: Boolean,
+        amLabel: String,
+        pmLabel: String
+    ): ClassicNextAlarm? {
         val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return null
         val info = runCatching { am.nextAlarmClock }.getOrNull() ?: return null
-        return info.triggerTime.takeIf { it > 0L }
+        val triggerMs = info.triggerTime.takeIf { it > 0L } ?: return null
+        val cal = Calendar.getInstance().apply { timeInMillis = triggerMs }
+        val hour24 = cal.get(Calendar.HOUR_OF_DAY)
+        val minute = ClassicClockMath.formatTwoDigits(cal.get(Calendar.MINUTE))
+        val label = if (use24Hour) {
+            "${ClassicClockMath.formatTwoDigits(hour24)}:$minute"
+        } else {
+            val hour12 = when {
+                hour24 == 0 -> 12
+                hour24 > 12 -> hour24 - 12
+                else -> hour24
+            }
+            val suffix = if (hour24 >= 12) pmLabel else amLabel
+            "$hour12:$minute $suffix"
+        }
+        return ClassicNextAlarm(
+            label = label,
+            isCalendarReminder = ClassicDeviceQueries.isCalendarReminderSource(info.showIntent?.creatorPackage)
+        )
     }
 }
 

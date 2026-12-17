@@ -13,6 +13,7 @@ import com.standby.amoled.classic.core.PomodoroPhase
 import com.standby.amoled.classic.core.PomodoroPreset
 import com.standby.amoled.classic.core.PomodoroSoundStyle
 import com.standby.amoled.classic.core.PomodoroState
+import com.standby.amoled.classic.system.ClassicDeviceQueries
 import com.standby.amoled.classic.system.ClassicMediaInfo
 import com.standby.amoled.classic.system.ClassicPhotoStore
 import com.standby.amoled.classic.ui.ClassicColorSpectrum
@@ -25,6 +26,14 @@ import java.util.Calendar
 import kotlin.math.abs
 
 class ClassicLogicTest {
+
+    @Test
+    fun calendarReminderSourcesAreDistinctFromClockAlarmsAndLegacyLabels() {
+        assertTrue(ClassicDeviceQueries.isCalendarReminderSource("com.android.providers.calendar"))
+        assertTrue(ClassicDeviceQueries.isCalendarReminderSource("com.google.android.calendar"))
+        assertFalse(ClassicDeviceQueries.isCalendarReminderSource("com.sec.android.app.clockpackage"))
+        assertFalse(ClassicDeviceQueries.isCalendarReminderSource(null))
+    }
 
     @Test
     fun clockTickerGeometryAndOrbitalAnglesAreExact() {

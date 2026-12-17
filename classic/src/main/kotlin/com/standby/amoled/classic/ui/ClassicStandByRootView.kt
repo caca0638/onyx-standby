@@ -46,6 +46,7 @@ import com.standby.amoled.classic.system.ClassicBatteryMonitor
 import com.standby.amoled.classic.system.ClassicDeviceQueries
 import com.standby.amoled.classic.system.ClassicMediaBridge
 import com.standby.amoled.classic.system.ClassicMediaInfo
+import com.standby.amoled.classic.system.ClassicNextAlarm
 import com.standby.amoled.classic.system.ClassicPhotoFrame
 import com.standby.amoled.classic.system.ClassicPhotoStore
 import com.standby.amoled.classic.system.ClassicPomodoroAudio
@@ -93,7 +94,7 @@ class ClassicStandByRootView(
     private var batteryInfo = ClassicBatteryInfo()
     private var mediaInfo = ClassicMediaInfo()
     private var badgeSummary = ClassicBadgeSummary()
-    private var nextAlarmLabel: String? = null
+    private var nextAlarm: ClassicNextAlarm? = null
     private var pomodoroState = PomodoroState(
         preset = settings.resolvedPomodoroPreset,
         pausedRemainingMs = settings.resolvedPomodoroPreset.focusDurationMs
@@ -202,7 +203,7 @@ class ClassicStandByRootView(
                 refreshEffectiveNightAndAnimate(animate = true)
             }
 
-            nextAlarmLabel = ClassicDeviceQueries.queryNextAlarmLabel(
+            nextAlarm = ClassicDeviceQueries.queryNextAlarm(
                 context = context,
                 use24Hour = settings.use24Hour,
                 amLabel = ClassicStringsProvider.forLanguage(settings.language).amLabel,
@@ -1280,10 +1281,13 @@ class ClassicStandByRootView(
         splitBatteryPill.setPadding((10f * density).toInt(), (4f * density).toInt(), (10f * density).toInt(), (4f * density).toInt())
         splitBatteryPill.background = ClassicUi.roundedBox(palette.cardBg, palette.cardBorder, strokePx, 999f * density)
 
-        val alarm = if (settings.showNextAlarm) nextAlarmLabel else null
-        if (!alarm.isNullOrBlank()) {
+        val alarmText = nextAlarm?.takeIf { settings.showNextAlarm }?.let {
+            val icon = if (it.isCalendarReminder) "📅" else "⏰"
+            "$icon ${it.label}"
+        }
+        if (alarmText != null) {
             splitAlarmPill.visibility = View.VISIBLE
-            splitAlarmPill.text = "⏰ $alarm"
+            splitAlarmPill.text = alarmText
             splitAlarmPill.setTextColor(palette.secondaryText)
             splitAlarmPill.textSize = 11.5f
             splitAlarmPill.setPadding((10f * density).toInt(), (4f * density).toInt(), (10f * density).toInt(), (4f * density).toInt())
@@ -1325,7 +1329,7 @@ class ClassicStandByRootView(
         val parts = ArrayList<String>(4)
         parts.add(dateCompact)
         parts.add(batLabel)
-        if (!alarm.isNullOrBlank()) parts.add("⏰ $alarm")
+        if (alarmText != null) parts.add(alarmText)
         giantTopStrip.text = parts.joinToString("   •   ")
         giantTopStrip.setTextColor(palette.secondaryText)
     }
