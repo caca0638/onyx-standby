@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Icon
@@ -1755,9 +1756,8 @@ fun AlarmPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Alarm,
-                contentDescription = strings.nextAlarmDesc,
+            NextAlarmIcon(
+                alarm = alarm,
                 tint = palette.accent,
                 modifier = Modifier.size(15.dp)
             )
@@ -1867,9 +1867,8 @@ fun WhisperMinimalStatusStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Alarm,
-                    contentDescription = strings.nextAlarmDesc,
+                NextAlarmIcon(
+                    alarm = alarm,
                     tint = palette.accent.copy(alpha = 0.85f),
                     modifier = Modifier.size(13.dp)
                 )
@@ -1883,6 +1882,18 @@ fun WhisperMinimalStatusStrip(
             }
         }
     }
+}
+
+@Composable
+private fun NextAlarmIcon(alarm: NextAlarmState, tint: Color, modifier: Modifier) {
+    val strings = LocalStrings.current
+    val isCalendar = alarm.isCalendarReminder
+    Icon(
+        imageVector = if (isCalendar) Icons.Rounded.CalendarToday else Icons.Rounded.Alarm,
+        contentDescription = if (isCalendar) strings.calendarReminderDesc else strings.nextAlarmDesc,
+        tint = tint,
+        modifier = modifier
+    )
 }
 
 /**

@@ -520,6 +520,14 @@ class StandByLogicTest {
     }
 
     @Test
+    fun alarmMonitorDistinguishesCalendarRemindersFromClockAlarms() {
+        assertTrue(AlarmMonitor.isCalendarReminderSource("com.android.providers.calendar"))
+        assertTrue(AlarmMonitor.isCalendarReminderSource("com.samsung.android.calendar"))
+        assertFalse(AlarmMonitor.isCalendarReminderSource("com.sec.android.app.clockpackage"))
+        assertFalse(AlarmMonitor.isCalendarReminderSource(null))
+    }
+
+    @Test
     fun alarmMonitorFormatsNearAndFutureAlarms() {
         val zone = ZoneId.of("Europe/Istanbul")
         val now = ZonedDateTime.of(2026, 12, 6, 22, 0, 0, 0, zone).toInstant().toEpochMilli()

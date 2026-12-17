@@ -18,7 +18,8 @@ import java.util.Locale
 
 @Immutable
 data class NextAlarmState(
-    val triggerTimeMs: Long? = null
+    val triggerTimeMs: Long? = null,
+    val isCalendarReminder: Boolean = false
 )
 
 /**
@@ -30,9 +31,21 @@ object AlarmMonitor {
 
     fun readNextAlarm(context: Context): NextAlarmState {
         val manager = context.applicationContext.getSystemService(AlarmManager::class.java)
-            ?: return NextAlarmState(null)
-        val trigger = runCatching { manager.nextAlarmClock?.triggerTime }.getOrNull()
-        return NextAlarmState(triggerTimeMs = trigger)
+            ?: return NextAlarmState()
+        val alarm = runCatching { manager.nextAlarmClock }.getOrNull()
+            ?: return NextAlarmState()
+        return NextAlarmState(
+            triggerTimeMs = alarm.triggerTime,
+            isCalendarReminder = isCalendarReminderSource(alarm.showIntent?.creatorPackage)
+        )
+    }
+
+    internal fun isCalendarReminderSource(creatorPackage: String?): Boolean = when (creatorPackage) {
+        "com.android.providers.calendar",
+        "com.android.calendar",
+        "com.google.android.calendar",
+        "com.samsung.android.calendar" -> true
+        else -> false
     }
 
     fun observe(context: Context): Flow<NextAlarmState> = callbackFlow {
