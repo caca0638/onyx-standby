@@ -1,8 +1,10 @@
 # Onyx StandBy
 
-A lightweight, dark-background StandBy / Auto-AOD desk and bedside clock for Android 8.0–17 (API 26–36+), written in Kotlin and Jetpack Compose. Release APK is ~1.5 MB, with in-app EN / TR / ES switching, SHA-256 verified GitHub updates, and no ads, analytics, or tracking.
+A desk and bedside clock with an AMOLED night mode and Auto-AOD. Built with Kotlin and Jetpack Compose. The APK is about 1.5 MB and includes English, Turkish, and Spanish, with no ads or analytics.
 
-For older Android 4.4–7.1 phones, there is a separate ~364 KB offline edition (**Onyx Classic**, `:classic` module) with no internet permission.
+Onyx requires Android 8.0 (API 26) or newer and targets Android 16 (API 36). Auto-AOD has been tested on an Android 16 emulator and a Galaxy S25 FE running Android 17 (API 37).
+
+For Android 4.4–7.1 phones, **Onyx Classic** is a separate offline edition with no internet permission.
 
 ## Download & Install
 
@@ -13,7 +15,7 @@ For older Android 4.4–7.1 phones, there is a separate ~364 KB offline edition 
    - Open *Settings → Apps → Onyx StandBy* (on Xiaomi / POCO / Redmi: *Apps → Manage apps → Onyx StandBy*).
    - Tap the `⋮` menu in the top-right corner and choose **Allow restricted settings** (on Xiaomi / POCO / Redmi, scroll to the bottom of the App Info screen if there is no `⋮` menu).
    - Go back to Onyx StandBy Settings and enable Notification Access for media controls and notification icons.
-4. **Android 4.4–7.1 (Onyx Classic):** Download `OnyxClassic-v*.apk` (~364 KB) from the `classic-v*` tag on [GitHub Releases](https://github.com/caca0638/onyx-standby/releases). It uses standard Android `View`/`Canvas` (no Compose) and stays completely offline.
+4. **Android 4.4–7.1 (Onyx Classic):** Download `OnyxClassic-v*.apk` from the newest `classic-v*` tag on [GitHub Releases](https://github.com/caca0638/onyx-standby/releases). It uses standard Android `View`/`Canvas` and works offline.
 
 ## Screenshots
 
@@ -66,7 +68,7 @@ For older Android 4.4–7.1 phones, there is a separate ~364 KB offline edition 
 - **No continuous background sensors:** Zero sensors stay registered while idle. After `ACTION_SCREEN_OFF`, a short bounded check runs with ~0.35–1.35s early exit. Every `WakeLock` uses a finite timeout.
 - **Small APK size:** Built with R8 minification and resource shrinking (~1.5 MB for `:app`, ~364 KB for `:classic`) without heavy third-party libraries.
 
-## Device Setup (Android 8.0–17)
+## Device Setup (Android 8.0 and newer)
 
 1. Open **Settings (⚙)** inside the app and grant what you need:
    - **Display over other apps:** needed for Auto-AOD to open when the screen turns off.
@@ -93,7 +95,7 @@ For older Android 4.4–7.1 phones, there is a separate ~364 KB offline edition 
 - **Signature mismatch when updating:**
   - Android only allows in-place upgrades when both APKs share the same signing certificate. If you previously installed a local debug build, uninstall it once before installing the signed GitHub Release APK.
 - **LCD vs OLED screens:**
-  - Works on both OLED and LCD devices (Android 8.0–17). Pixel-off `#000000` power savings only apply to OLED/AMOLED panels; LCD screens stay dimly backlit at your chosen AOD brightness limit.
+  - Works on OLED and LCD displays. OLED pixels switch off on pure black. LCD displays keep their backlight at the selected AOD brightness.
 
 ## Building & Signing
 
