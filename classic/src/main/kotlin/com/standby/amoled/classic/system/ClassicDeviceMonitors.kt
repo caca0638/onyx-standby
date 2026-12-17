@@ -386,9 +386,13 @@ class ClassicMediaBridge(
             val stateCode = playback?.state ?: PlaybackState.STATE_NONE
             val isPlaying = stateCode == PlaybackState.STATE_PLAYING || stateCode == PlaybackState.STATE_BUFFERING
             val meta = preferred.metadata
-            val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
-            val artist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.trim().orEmpty()
+            val title = meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                ?.trim()?.takeIf { it.isNotEmpty() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+            val artist = meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+                ?.trim()?.takeIf { it.isNotEmpty() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.trim().orEmpty()
             val appLabel = resolveAppName(preferred.packageName)
             val durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
             val posMs = playback?.position?.coerceAtLeast(0L) ?: 0L
