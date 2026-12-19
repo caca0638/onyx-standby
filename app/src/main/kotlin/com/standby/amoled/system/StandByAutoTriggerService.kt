@@ -44,6 +44,7 @@ class StandByAutoTriggerService : Service() {
     private var receiverRegistered = false
 
     private var watchActive = false
+    private var allowPortraitRotationGrace = false
     private var sensorWakeLock: PowerManager.WakeLock? = null
     private var aodWakeLock: PowerManager.WakeLock? = null
     private var isProximityNear = false
@@ -60,6 +61,7 @@ class StandByAutoTriggerService : Service() {
 
     // QA-only, local diagnostic history. Never reads notifications or sends data.
     private val isQaBuild get() = packageName == "com.standby.amoled.qa"
+    private val notificationChannelId get() = if (isQaBuild) "standby_auto_aod_qa_diagnostics" else CHANNEL_ID
     private val qaHistory = ArrayDeque<String>()
     private var qaAttempt = 0
     private var qaSamples = 0
@@ -191,7 +193,8 @@ class StandByAutoTriggerService : Service() {
                                 posture = posture,
                                 isProximityNear = isProximityNear,
                                 nonLandscapeHeldMs = now - heldSince,
-                                isStationary = isStationary
+                                isStationary = isStationary,
+                                allowPortraitRotationGrace = allowPortraitRotationGrace
                             )
                         ) {
                             StandByRuntimeState.log(
@@ -355,6 +358,7 @@ class StandByAutoTriggerService : Service() {
         prevAz = null
         nonLandscapeSinceElapsedMs = 0L
         proximityNearSinceElapsedMs = 0L
+        allowPortraitRotationGrace = BatteryMonitor.isCurrentlyCharging(this)
         watchActive = true
         if (isQaBuild) {
             qaSamples = 0
@@ -390,7 +394,7 @@ class StandByAutoTriggerService : Service() {
         if (isQaBuild) {
             qaOrientationRegistered = orientationRegistered
             qaProximityRegistered = proximityRegistered
-            qaRecord("WATCH orientation=$orientationRegistered proximity=${if (proximitySensor == null) "absent" else proximityRegistered.toString()}")
+            qaRecord("WATCH chargingGrace=$allowPortraitRotationGrace orientation=$orientationRegistered proximity=${if (proximitySensor == null) "absent" else proximityRegistered.toString()}")
         }
         if (lightSensor != null) {
             sensorManager.registerListener(
@@ -468,9 +472,9 @@ class StandByAutoTriggerService : Service() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val strings = AppStringsProvider.forLanguage(preferences.settings.value.language)
         val channel = NotificationChannel(
-            CHANNEL_ID,
-            strings.serviceChannelName,
-            NotificationManager.IMPORTANCE_MIN
+            notificationChannelId,
+            if (isQaBuild) "Onyx QA diagnostics" else strings.serviceChannelName,
+            if (isQaBuild) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_MIN
         ).apply {
             description = strings.serviceChannelDesc
             setShowBadge(false)
@@ -493,9 +497,9 @@ class StandByAutoTriggerService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, notificationChannelId)
             .setSmallIcon(R.drawable.ic_stat_standby)
-            .setContentTitle(strings.serviceNotifTitle)
+            .setContentTitle(if (isQaBuild) "Onyx StandBy QA diagnostics" else strings.serviceNotifTitle)
             .setContentText(if (isQaBuild) qaHistory.lastOrNull() ?: "QA: waiting for screen off" else strings.serviceNotifBody)
             .apply {
                 if (isQaBuild) setStyle(NotificationCompat.BigTextStyle().bigText(qaHistory.joinToString("\n").ifEmpty { "QA: waiting for screen off" }))
@@ -503,7 +507,7 @@ class StandByAutoTriggerService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(if (isQaBuild) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(pendingIntent)
