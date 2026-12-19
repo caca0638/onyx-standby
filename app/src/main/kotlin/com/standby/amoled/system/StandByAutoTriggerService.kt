@@ -58,8 +58,34 @@ class StandByAutoTriggerService : Service() {
     private var nonLandscapeSinceElapsedMs = 0L
     private var proximityNearSinceElapsedMs = 0L
 
+    // QA-only, local diagnostic history. Never reads notifications or sends data.
+    private val isQaBuild get() = packageName == "com.standby.amoled.qa"
+    private val qaHistory = ArrayDeque<String>()
+    private var qaAttempt = 0
+    private var qaSamples = 0
+    private var qaPosture = "none"
+    private var qaStill = false
+    private var qaSawLandscape = false
+    private var qaOrientationRegistered = false
+    private var qaProximityRegistered = false
+    private var qaStartedMs = 0L
+
+    private fun qaRecord(message: String) {
+        if (!isQaBuild) return
+        val entry = "#$qaAttempt $message"
+        if (qaHistory.size >= 6) qaHistory.removeFirst()
+        qaHistory.addLast(entry)
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
+    private fun qaWatchSummary(): String =
+        "${SystemClock.elapsedRealtime() - qaStartedMs}ms samples=$qaSamples posture=$qaPosture still=$qaStill landscape=$qaSawLandscape proximity=${if (!hasProximitySensor) "absent" else if (!proximityReceived) "pending" else if (isProximityNear) "near" else "far"} registered=$qaOrientationRegistered/$qaProximityRegistered"
+
     private val stopWatchRunnable = Runnable {
         StandByRuntimeState.log(this, "Sensor check timed out")
+        if (isQaBuild) qaRecord("TIMEOUT ${qaWatchSummary()}")
         stopSensorWatch()
     }
 
@@ -69,6 +95,7 @@ class StandByAutoTriggerService : Service() {
                 Intent.ACTION_SCREEN_OFF -> onScreenOff()
                 Intent.ACTION_SCREEN_ON -> {
                     StandByRuntimeState.screenOffGuard.onScreenOn()
+                    if (isQaBuild && watchActive) qaRecord("SCREEN_ON interrupted ${qaWatchSummary()}")
                     stopSensorWatch()
                     releaseAodWakeLock()
                 }
@@ -123,6 +150,12 @@ class StandByAutoTriggerService : Service() {
                     prevAz = az
 
                     val posture = OrientationClassifier.classify(ax = ax, ay = ay, az = az)
+                    if (isQaBuild) {
+                        qaSamples++
+                        qaPosture = posture.name
+                        qaStill = isStationary
+                        if (posture == PhonePosture.LANDSCAPE) qaSawLandscape = true
+                    }
 
                     val proximityReady = OrientationClassifier.isProximityReadyForStandBy(
                         hasProximitySensor = hasProximitySensor,
@@ -143,6 +176,7 @@ class StandByAutoTriggerService : Service() {
                                 this@StandByAutoTriggerService,
                                 "Landscape confirmed, proximity received=$proximityReceived"
                             )
+                            if (isQaBuild) qaRecord("LANDSCAPE confirmed ${qaWatchSummary()}")
                             stopSensorWatch()
                             launchStandByAod()
                         }
@@ -164,6 +198,7 @@ class StandByAutoTriggerService : Service() {
                                 this@StandByAutoTriggerService,
                                 "Sensor check ended early, posture=$posture, proximity near=$isProximityNear"
                             )
+                            if (isQaBuild) qaRecord("EARLY_EXIT ${qaWatchSummary()}")
                             stopSensorWatch()
                         }
                     }
@@ -259,21 +294,25 @@ class StandByAutoTriggerService : Service() {
     }
 
     private fun onScreenOff() {
+        if (isQaBuild) qaAttempt++
         // A new screen-off decision supersedes any unfinished sensor check.
         stopSensorWatch()
         if (StandByRuntimeState.screenOffGuard.shouldSuppressScreenOff()) {
             StandByRuntimeState.log(this, "Screen off after AOD dismissal, skipping automatic wake")
+            qaRecord("GUARD suppressed after AOD dismissal")
             return
         }
         preferences.reload()
         if (!isAutoAodEligible()) {
             StandByRuntimeState.log(this, "Screen off ineligible for Auto-AOD")
+            if (isQaBuild) qaRecord("INELIGIBLE enabled=${preferences.settings.value.autoAodEnabled} chargingOnly=${preferences.settings.value.autoAodChargingOnly} charging=${BatteryMonitor.isCurrentlyCharging(this)} foreground=${StandByRuntimeState.wasRecentlyInForeground()} dismissAgo=${StandByRuntimeState.elapsedSinceDismiss()}ms battery=${BatteryMonitor.getCurrentBatteryLevelPercent(this)}%")
             return
         }
 
         // On Android 10+, launching an activity from background needs overlay permission
         if (!SystemSettingsHelper.canDrawOverlays(this)) {
             StandByRuntimeState.log(this, "Screen off ignored, overlay permission missing")
+            qaRecord("OVERLAY permission missing")
             return
         }
 
@@ -300,7 +339,7 @@ class StandByAutoTriggerService : Service() {
         // Prefer TYPE_ACCELEROMETER so we measure both orientation and real-time motion/stillness
         val orientationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: return
+            ?: run { qaRecord("NO orientation sensor"); return }
 
         val proximitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)
         val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -317,6 +356,13 @@ class StandByAutoTriggerService : Service() {
         nonLandscapeSinceElapsedMs = 0L
         proximityNearSinceElapsedMs = 0L
         watchActive = true
+        if (isQaBuild) {
+            qaSamples = 0
+            qaPosture = "none"
+            qaStill = false
+            qaSawLandscape = false
+            qaStartedMs = SystemClock.elapsedRealtime()
+        }
 
         // Brief partial wake lock so the CPU stays awake just long enough to sample orientation
         sensorWakeLock = runCatching {
@@ -329,17 +375,22 @@ class StandByAutoTriggerService : Service() {
             }
         }.getOrNull()
 
-        sensorManager.registerListener(
+        val orientationRegistered = sensorManager.registerListener(
             sensorListener,
             orientationSensor,
             SENSOR_WATCH_SAMPLING_US
         )
-        if (proximitySensor != null) {
+        val proximityRegistered = if (proximitySensor != null) {
             sensorManager.registerListener(
                 sensorListener,
                 proximitySensor,
                 SENSOR_WATCH_SAMPLING_US
             )
+        } else false
+        if (isQaBuild) {
+            qaOrientationRegistered = orientationRegistered
+            qaProximityRegistered = proximityRegistered
+            qaRecord("WATCH orientation=$orientationRegistered proximity=${if (proximitySensor == null) "absent" else proximityRegistered.toString()}")
         }
         if (lightSensor != null) {
             sensorManager.registerListener(
@@ -380,11 +431,13 @@ class StandByAutoTriggerService : Service() {
         // Double-check screen is still off before waking into AOD
         if (powerManager.isInteractive) {
             StandByRuntimeState.log(this, "Auto-AOD wake canceled, screen already interactive")
+            qaRecord("WAKE canceled: screen interactive")
             return
         }
 
         if (!isAutoAodEligible()) {
             StandByRuntimeState.log(this, "Auto-AOD wake canceled, eligibility changed during sensor check")
+            qaRecord("WAKE canceled: eligibility changed")
             return
         }
 
@@ -402,8 +455,11 @@ class StandByAutoTriggerService : Service() {
         }.getOrNull()
 
         val launchIntent = MainActivity.createAodIntent(this)
-        runCatching { startActivity(launchIntent) }.onFailure {
+        runCatching { startActivity(launchIntent) }.onSuccess {
+            qaRecord("WAKE activity requested")
+        }.onFailure {
             StandByRuntimeState.log(this, "Auto-AOD activity launch failed: ${it.javaClass.simpleName}")
+            qaRecord("WAKE failed: ${it.javaClass.simpleName}")
             releaseAodWakeLock()
         }
     }
@@ -440,7 +496,10 @@ class StandByAutoTriggerService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_standby)
             .setContentTitle(strings.serviceNotifTitle)
-            .setContentText(strings.serviceNotifBody)
+            .setContentText(if (isQaBuild) qaHistory.lastOrNull() ?: "QA: waiting for screen off" else strings.serviceNotifBody)
+            .apply {
+                if (isQaBuild) setStyle(NotificationCompat.BigTextStyle().bigText(qaHistory.joinToString("\n").ifEmpty { "QA: waiting for screen off" }))
+            }
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
