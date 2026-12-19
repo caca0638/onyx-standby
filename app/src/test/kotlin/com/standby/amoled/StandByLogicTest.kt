@@ -336,6 +336,37 @@ class StandByLogicTest {
     }
 
     @Test
+    fun chargingPortraitWatchSurvivesDelayedRotationWithoutWeakeningPocketGuard() {
+        // Reproduce the S25 FE sequence: lock vertically, wait two seconds, then rotate.
+        assertTrue(OrientationClassifier.shouldEarlyExitSensorWatch(
+            PhonePosture.PORTRAIT, false, 2000L
+        ))
+        for (held in listOf(1350L, 2000L, 5000L)) {
+            assertFalse(OrientationClassifier.shouldEarlyExitSensorWatch(
+                PhonePosture.PORTRAIT, false, held, allowPortraitRotationGrace = true
+            ))
+        }
+        assertFalse(OrientationClassifier.shouldEarlyExitSensorWatch(
+            PhonePosture.INTERMEDIATE, false, 2200L, allowPortraitRotationGrace = true
+        ))
+        val gate = AutoAodStabilityGate(1200L)
+        assertFalse(gate.update(2000L, false))
+        assertFalse(gate.update(2500L, true))
+        assertFalse(gate.update(3699L, true))
+        assertTrue(gate.update(3700L, true))
+
+        assertTrue(OrientationClassifier.shouldEarlyExitSensorWatch(
+            PhonePosture.PORTRAIT, true, 350L, allowPortraitRotationGrace = true
+        ))
+        assertTrue(OrientationClassifier.shouldEarlyExitSensorWatch(
+            PhonePosture.FACE_DOWN, false, 1350L, allowPortraitRotationGrace = true
+        ))
+        assertTrue(OrientationClassifier.shouldEarlyExitSensorWatch(
+            PhonePosture.FLAT_UP, false, 1350L, allowPortraitRotationGrace = true
+        ))
+    }
+
+    @Test
     fun batteryStateOnlyTracksVisibleUiFields() {
         val a = BatteryState(levelPercent = 82, isCharging = true, isFull = false, chargeSource = ChargeSource.AC)
         val b = BatteryState(levelPercent = 82, isCharging = true, isFull = false, chargeSource = ChargeSource.AC)
