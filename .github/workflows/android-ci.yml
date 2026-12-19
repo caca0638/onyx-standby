@@ -61,3 +61,34 @@ jobs:
         with:
           name: onyx-classic-release-apk
           path: classic/build/outputs/apk/release/classic-release.apk
+
+      # QA artifacts are for device testing only, never for a public release.
+      - name: Build isolated QA APK
+        run: ./gradlew :app:assembleQa --console=plain
+
+      - name: Verify QA package, labels, permissions and signature
+        run: |
+          set -euo pipefail
+          QA_APK="app/build/outputs/apk/qa/app-qa.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          "$AAPT" dump badging "$QA_APK" > qa-badging.txt
+          "$AAPT" dump badging "$RELEASE_APK" > release-badging.txt
+          grep -q "^package: name='com.standby.amoled.qa'" qa-badging.txt
+          grep -q "versionName='[^']*-qa'" qa-badging.txt
+          grep -q "^application-label:'Onyx StandBy QA'" qa-badging.txt
+          grep -q "^package: name='com.standby.amoled'" release-badging.txt
+          "$AAPT" dump permissions "$QA_APK" > qa-permissions.txt
+          if grep -Eq 'android.permission.(INTERNET|REQUEST_INSTALL_PACKAGES)' qa-permissions.txt; then
+            echo "ERROR: QA APK must not request network or package-install permissions"
+            exit 1
+          fi
+          "$(dirname "$AAPT")/apksigner" verify --print-certs "$QA_APK"
+
+      - name: Upload isolated QA APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: onyx-standby-qa-apk
+          path: app/build/outputs/apk/qa/app-qa.apk
+          if-no-files-found: error

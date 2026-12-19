@@ -239,7 +239,10 @@ class MainActivity : ComponentActivity() {
         preferences = StandByPreferences.getInstance(this)
         mediaMonitor = MediaPlaybackMonitor(this)
         photoStore = PhotoThemeStore(this).apply { loadExisting() }
-        updateManager = AppUpdateManager(this).apply { cleanupOldCachedApks() }
+        // QA is a separate installation and must never offer production APK updates.
+        if (packageName != "com.standby.amoled.qa") {
+            updateManager = AppUpdateManager(this).apply { cleanupOldCachedApks() }
+        }
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
         applyLaunchIntent(intent)
@@ -252,7 +255,7 @@ class MainActivity : ComponentActivity() {
                     preferences = preferences,
                     mediaMonitor = mediaMonitor,
                     photoStore = photoStore,
-                    updateManager = updateManager,
+                    updateManager = if (::updateManager.isInitialized) updateManager else null,
                     isDreamMode = false,
                     isAodSession = isAodSession,
                     aodSessionToken = aodSessionToken,

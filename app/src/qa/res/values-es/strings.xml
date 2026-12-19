@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Onyx StandBy QA</string>
+    <string name="dream_name">Onyx StandBy QA</string>
+    <string name="notification_listener_label">Onyx StandBy QA Medios y Avisos</string>
+    <string name="qs_tile_label">Auto-AOD QA</string>
+</resources>
