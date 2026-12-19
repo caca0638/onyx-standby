@@ -14,6 +14,7 @@ import com.standby.amoled.media.NotificationBadgeAggregator
 import com.standby.amoled.media.NotificationBadgeCandidate
 import com.standby.amoled.system.AlarmMonitor
 import com.standby.amoled.system.AodScreenOffGuard
+import com.standby.amoled.system.AutoAodStabilityGate
 import com.standby.amoled.system.AppUpdateManager
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
@@ -209,6 +210,30 @@ class StandByLogicTest {
         assertFalse(OrientationClassifier.isProximityReadyForStandBy(true, false))
         assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, true))
         assertFalse(OrientationClassifier.shouldTriggerStandBy(PhonePosture.LANDSCAPE, isProximityNear = true))
+    }
+
+    @Test
+    fun autoAodHoldStartsOnlyAfterProximityIsConfirmed() {
+        val gate = AutoAodStabilityGate(1200L)
+        assertFalse(gate.update(100L, false)) // Landscape but no proximity reading yet.
+        assertFalse(gate.update(1300L, false))
+        assertFalse(gate.update(1400L, true)) // First confirmed FAR reading.
+        assertFalse(gate.update(2599L, true))
+        assertTrue(gate.update(2600L, true))
+    }
+
+    @Test
+    fun autoAodHoldRestartsAfterPocketMovementOrWatchCancellation() {
+        val gate = AutoAodStabilityGate(1200L)
+        assertFalse(gate.update(0L, true))
+        assertFalse(gate.update(1100L, true))
+        assertFalse(gate.update(1150L, false))
+        assertFalse(gate.update(1200L, true))
+        assertFalse(gate.update(2399L, true))
+        assertTrue(gate.update(2400L, true))
+        gate.reset()
+        assertFalse(gate.update(5000L, true))
+        assertTrue(gate.update(6200L, true))
     }
 
     @Test

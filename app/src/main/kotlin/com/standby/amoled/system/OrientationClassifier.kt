@@ -172,3 +172,25 @@ object OrientationClassifier {
         return true
     }
 }
+
+/** Requires one uninterrupted interval of confirmed wake eligibility. */
+internal class AutoAodStabilityGate(private val holdMs: Long) {
+    private var eligibleSinceMs: Long? = null
+
+    fun update(nowMs: Long, eligible: Boolean): Boolean {
+        if (!eligible) {
+            reset()
+            return false
+        }
+        val since = eligibleSinceMs
+        if (since == null || nowMs < since) {
+            eligibleSinceMs = nowMs
+            return false
+        }
+        return nowMs - since >= holdMs
+    }
+
+    fun reset() {
+        eligibleSinceMs = null
+    }
+}

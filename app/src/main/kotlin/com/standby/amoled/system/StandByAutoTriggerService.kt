@@ -51,7 +51,7 @@ class StandByAutoTriggerService : Service() {
     private var proximityReceived = false
     private var proximityMaxRange = 5f
     private var ambientLux: Float? = null
-    private var stillLandscapeSinceElapsedMs = 0L
+    private val stabilityGate = AutoAodStabilityGate(REQUIRED_STILL_LANDSCAPE_MS)
     private var prevAx: Float? = null
     private var prevAy: Float? = null
     private var prevAz: Float? = null
@@ -97,7 +97,7 @@ class StandByAutoTriggerService : Service() {
                     if (near && !isProximityNear) proximityNearSinceElapsedMs = now
                     isProximityNear = near
                     if (isProximityNear) {
-                        stillLandscapeSinceElapsedMs = 0L
+                        stabilityGate.reset()
                     }
                 }
 
@@ -129,17 +129,16 @@ class StandByAutoTriggerService : Service() {
                         proximityReceived = proximityReceived
                     )
 
-                    if (OrientationClassifier.shouldTriggerStandBy(
-                            posture = posture,
-                            isProximityNear = isProximityNear,
-                            ambientLux = ambientLux,
-                            isStationary = isStationary
-                        )
-                    ) {
+                    val stableLandscape = OrientationClassifier.shouldTriggerStandBy(
+                        posture = posture,
+                        isProximityNear = isProximityNear,
+                        ambientLux = ambientLux,
+                        isStationary = isStationary
+                    )
+                    val readyToWake = stabilityGate.update(now, stableLandscape && proximityReady)
+                    if (stableLandscape) {
                         nonLandscapeSinceElapsedMs = 0L
-                        if (stillLandscapeSinceElapsedMs == 0L) {
-                            stillLandscapeSinceElapsedMs = now
-                        } else if (proximityReady && now - stillLandscapeSinceElapsedMs >= REQUIRED_STILL_LANDSCAPE_MS) {
+                        if (readyToWake) {
                             StandByRuntimeState.log(
                                 this@StandByAutoTriggerService,
                                 "Landscape confirmed, proximity received=$proximityReceived"
@@ -148,7 +147,6 @@ class StandByAutoTriggerService : Service() {
                             launchStandByAod()
                         }
                     } else {
-                        stillLandscapeSinceElapsedMs = 0L
                         if (!OrientationClassifier.isDefinitiveNonLandscape(posture, false, isStationary)) {
                             nonLandscapeSinceElapsedMs = 0L
                         } else if (nonLandscapeSinceElapsedMs == 0L) {
@@ -261,6 +259,8 @@ class StandByAutoTriggerService : Service() {
     }
 
     private fun onScreenOff() {
+        // A new screen-off decision supersedes any unfinished sensor check.
+        stopSensorWatch()
         if (StandByRuntimeState.screenOffGuard.shouldSuppressScreenOff()) {
             StandByRuntimeState.log(this, "Screen off after AOD dismissal, skipping automatic wake")
             return
@@ -310,7 +310,7 @@ class StandByAutoTriggerService : Service() {
         proximityReceived = false
         proximityMaxRange = proximitySensor?.maximumRange ?: 5f
         ambientLux = null
-        stillLandscapeSinceElapsedMs = 0L
+        stabilityGate.reset()
         prevAx = null
         prevAy = null
         prevAz = null
@@ -353,6 +353,7 @@ class StandByAutoTriggerService : Service() {
     }
 
     private fun stopSensorWatch() {
+        stabilityGate.reset()
         mainHandler.removeCallbacks(stopWatchRunnable)
         if (watchActive) {
             runCatching { sensorManager.unregisterListener(sensorListener) }
