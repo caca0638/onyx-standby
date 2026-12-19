@@ -65,6 +65,14 @@ android {
                 signingConfigs.getByName("debug")
             }
         }
+        // Release-like test build, independently installable and never production-signed.
+        create("qa") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {

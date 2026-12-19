@@ -143,8 +143,12 @@ object OrientationClassifier {
         nonLandscapeHeldMs: Long,
         proximityHoldMs: Long = 350L,
         postureHoldMs: Long = 1350L,
-        isStationary: Boolean = true
+        isStationary: Boolean = true,
+        allowPortraitRotationGrace: Boolean = false
     ): Boolean {
+        // While charging, a locked upright phone may be rotated into a stand.
+        // Keep the bounded watch alive; covered proximity and other postures still exit early.
+        if (allowPortraitRotationGrace && posture == PhonePosture.PORTRAIT && !isProximityNear) return false
         if (!isDefinitiveNonLandscape(posture, isProximityNear, isStationary)) return false
         val requiredHoldMs = if (isProximityNear) proximityHoldMs else postureHoldMs
         return nonLandscapeHeldMs >= requiredHoldMs
@@ -170,5 +174,27 @@ object OrientationClassifier {
         if (wasStandByForeground) return false
         if (elapsedSinceDismissMs in 0 until dismissCooldownMs) return false
         return true
+    }
+}
+
+/** Requires one uninterrupted interval of confirmed wake eligibility. */
+internal class AutoAodStabilityGate(private val holdMs: Long) {
+    private var eligibleSinceMs: Long? = null
+
+    fun update(nowMs: Long, eligible: Boolean): Boolean {
+        if (!eligible) {
+            reset()
+            return false
+        }
+        val since = eligibleSinceMs
+        if (since == null || nowMs < since) {
+            eligibleSinceMs = nowMs
+            return false
+        }
+        return nowMs - since >= holdMs
+    }
+
+    fun reset() {
+        eligibleSinceMs = null
     }
 }
