@@ -3,6 +3,8 @@ package com.standby.amoled.system
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+enum class ProximityState { UNKNOWN, NEAR, FAR }
+
 enum class PhonePosture {
     LANDSCAPE,
     PORTRAIT,
@@ -119,11 +121,26 @@ object OrientationClassifier {
             posture == PhonePosture.FACE_DOWN
     }
 
+    private const val PROXIMITY_HOLD_MS = 350L
+    private const val PROXIMITY_TIMEOUT_MS = 1500L
+
+    fun classifyProximity(distance: Float, maxRange: Float): ProximityState = when {
+        !distance.isFinite() || distance < 0f || !maxRange.isFinite() || maxRange <= 0f ->
+            ProximityState.UNKNOWN
+        distance < minOf(maxRange, 3f) -> ProximityState.NEAR
+        else -> ProximityState.FAR
+    }
+
     fun isProximityReadyForStandBy(
         hasProximitySensor: Boolean,
-        proximityReceived: Boolean
-    ): Boolean {
-        return !hasProximitySensor || proximityReceived
+        state: ProximityState
+    ): Boolean = proximityExitDelayMs(hasProximitySensor, state) == null
+
+    // No deadline means proximity allows the normal posture checks to decide.
+    fun proximityExitDelayMs(hasProximitySensor: Boolean, state: ProximityState): Long? = when (state) {
+        ProximityState.NEAR -> PROXIMITY_HOLD_MS
+        ProximityState.FAR -> null
+        ProximityState.UNKNOWN -> if (hasProximitySensor) PROXIMITY_TIMEOUT_MS else null
     }
 
     fun isDefinitiveNonLandscape(
@@ -141,7 +158,7 @@ object OrientationClassifier {
         posture: PhonePosture,
         isProximityNear: Boolean,
         nonLandscapeHeldMs: Long,
-        proximityHoldMs: Long = 350L,
+        proximityHoldMs: Long = PROXIMITY_HOLD_MS,
         postureHoldMs: Long = 1350L,
         isStationary: Boolean = true
     ): Boolean {

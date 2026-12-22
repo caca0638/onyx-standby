@@ -51,6 +51,21 @@ data class PhotoAlbumInfo(
 )
 
 @Immutable
+data class PhotoImportPlan(
+    val allowedCount: Int,
+    val skippedForLimitCount: Int,
+    val remainingSlots: Int
+)
+
+@Immutable
+data class PhotoImportResult(
+    val importedCount: Int,
+    val skippedForLimitCount: Int,
+    val failedCount: Int,
+    val remainingSlots: Int
+)
+
+@Immutable
 data class ActivePhotoFrame(
     val id: String,
     val bitmap: ImageBitmap,
@@ -115,17 +130,33 @@ class PhotoThemeStore(context: Context) {
     }
 
     fun importUris(uris: List<Uri>, onImported: (Int) -> Unit = {}) {
+        importUrisWithResult(uris) { result ->
+            if (result.importedCount > 0) {
+                onImported(result.importedCount)
+            }
+        }
+    }
+
+    fun importUrisWithResult(uris: List<Uri>, onResult: (PhotoImportResult) -> Unit = {}) {
         if (uris.isEmpty()) return
         scope.launch {
-            val importedIds = mutableListOf<String>()
-            ioMutex.withLock {
-                clearAlbumPrefsLocked()
+            val result = ioMutex.withLock {
+                val existingCount = listWallpaperFiles().size
+                val plan = planPhotoImport(existingCount, uris.size, MAX_PHOTOS)
+                if (plan.allowedCount <= 0) {
+                    return@withLock PhotoImportResult(
+                        importedCount = 0,
+                        skippedForLimitCount = plan.skippedForLimitCount,
+                        failedCount = 0,
+                        remainingSlots = 0
+                    )
+                }
                 if (!wallpaperDir.exists()) {
                     wallpaperDir.mkdirs()
                 }
-                val existingCount = listWallpaperFiles().size
-                val remainingSlots = (MAX_PHOTOS - existingCount).coerceAtLeast(0)
-                val targetUris = uris.take(remainingSlots)
+                val targetUris = uris.take(plan.allowedCount)
+                val importedIds = mutableListOf<String>()
+                var failedCount = 0
                 val baseStamp = System.currentTimeMillis()
 
                 targetUris.forEachIndexed { idx, uri ->
@@ -137,16 +168,24 @@ class PhotoThemeStore(context: Context) {
                     if (saved) {
                         importedIds += id
                     } else {
+                        failedCount++
                         outFile.delete()
                     }
                 }
-                val preferred = importedIds.firstOrNull() ?: prefs.getString(KEY_ACTIVE_PHOTO_ID, null)
-                refreshLocked(preferredId = preferred, markChanged = importedIds.isNotEmpty())
-            }
-            if (importedIds.isNotEmpty()) {
-                launch(Dispatchers.Main) {
-                    onImported(importedIds.size)
+                if (importedIds.isNotEmpty()) {
+                    clearAlbumPrefsLocked()
+                    refreshLocked(preferredId = importedIds.first(), markChanged = true)
                 }
+                val remainingAfter = (MAX_PHOTOS - listWallpaperFiles().size).coerceAtLeast(0)
+                PhotoImportResult(
+                    importedCount = importedIds.size,
+                    skippedForLimitCount = plan.skippedForLimitCount,
+                    failedCount = failedCount,
+                    remainingSlots = remainingAfter
+                )
+            }
+            launch(Dispatchers.Main) {
+                onResult(result)
             }
         }
     }
@@ -566,6 +605,23 @@ class PhotoThemeStore(context: Context) {
         private const val KEY_LAST_PHOTO_CHANGE_MS = "last_photo_change_ms"
         private const val KEY_ALBUM_TREE_URI = "album_tree_uri"
         private const val KEY_ALBUM_NAME = "album_display_name"
+
+        internal fun planPhotoImport(
+            existingCount: Int,
+            requestedCount: Int,
+            maxPhotos: Int = MAX_PHOTOS
+        ): PhotoImportPlan {
+            val safeExisting = existingCount.coerceAtLeast(0)
+            val safeRequested = requestedCount.coerceAtLeast(0)
+            val remaining = (maxPhotos - safeExisting).coerceAtLeast(0)
+            val allowed = minOf(safeRequested, remaining)
+            val skipped = (safeRequested - allowed).coerceAtLeast(0)
+            return PhotoImportPlan(
+                allowedCount = allowed,
+                skippedForLimitCount = skipped,
+                remainingSlots = remaining
+            )
+        }
 
         internal fun computeSlideshowDelayMs(
             intervalMinutes: Int,

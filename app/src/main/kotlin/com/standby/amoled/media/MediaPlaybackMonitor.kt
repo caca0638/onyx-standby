@@ -71,6 +71,7 @@ class MediaPlaybackMonitor(context: Context) {
 
     private var artworkJob: Job? = null
     private var cachedTrackKey: String? = null
+    private var cachedArtworkSignature: Long? = null
     private var cachedArtwork: ImageBitmap? = null
 
     private val controllerCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
@@ -122,6 +123,7 @@ class MediaPlaybackMonitor(context: Context) {
         stopInternal()
         artworkScope.cancel()
         cachedTrackKey = null
+        cachedArtworkSignature = null
         cachedArtwork = null
     }
 
@@ -186,6 +188,7 @@ class MediaPlaybackMonitor(context: Context) {
             artworkJob?.cancel()
             artworkJob = null
             cachedTrackKey = null
+            cachedArtworkSignature = null
             cachedArtwork = null
             _state.value = MediaPlaybackUiState(
                 hasPermission = true,
@@ -241,11 +244,18 @@ class MediaPlaybackMonitor(context: Context) {
 
         artworkJob?.cancel()
         artworkJob = null
+        val rawArtSignature = rawArt?.let { computeFastArtworkSignature(it) }
         if (rawArt == null) {
             cachedTrackKey = null
+            cachedArtworkSignature = null
             cachedArtwork = null
         }
         val immediateArtwork = cachedArtwork.takeIf { trackKey == cachedTrackKey }
+        val isIdenticalCachedArtwork = rawArt != null &&
+            trackKey == cachedTrackKey &&
+            rawArtSignature != null &&
+            rawArtSignature == cachedArtworkSignature &&
+            cachedArtwork != null
 
         _state.value = MediaPlaybackUiState(
             hasPermission = true,
@@ -261,7 +271,7 @@ class MediaPlaybackMonitor(context: Context) {
             playbackSpeed = playbackSpeed
         )
 
-        if (rawArt != null) {
+        if (rawArt != null && !isIdenticalCachedArtwork) {
             artworkJob = artworkScope.launch {
                 val processed = withContext(Dispatchers.Default) {
                     runCatching {
@@ -272,6 +282,7 @@ class MediaPlaybackMonitor(context: Context) {
                 } ?: return@launch
                 // A canceled job cannot publish after a new metadata update or after stop().
                 cachedTrackKey = trackKey
+                cachedArtworkSignature = rawArtSignature
                 cachedArtwork = processed
                 _state.update { it.copy(artwork = processed) }
             }
@@ -328,6 +339,22 @@ class MediaPlaybackMonitor(context: Context) {
         val newW = (width * ratio).toInt().coerceAtLeast(1)
         val newH = (height * ratio).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(bitmap, newW, newH, true)
+    }
+
+    private fun computeFastArtworkSignature(bitmap: Bitmap): Long {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0 || bitmap.isRecycled) return 0L
+        var hash = (w.toLong() shl 32) xor h.toLong()
+        val samples = 4
+        for (ry in 0 until samples) {
+            val py = ((ry + 0.5f) * h / samples).toInt().coerceIn(0, h - 1)
+            for (rx in 0 until samples) {
+                val px = ((rx + 0.5f) * w / samples).toInt().coerceIn(0, w - 1)
+                hash = hash * 31L + bitmap.getPixel(px, py).toLong()
+            }
+        }
+        return hash
     }
 
     fun togglePlayPause() {

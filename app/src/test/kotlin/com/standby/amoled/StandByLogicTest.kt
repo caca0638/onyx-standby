@@ -19,6 +19,8 @@ import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.OrientationClassifier
+import com.standby.amoled.system.ProximityState
+import com.standby.amoled.ui.standby.shouldTickSecondsOnPage
 import com.standby.amoled.system.PhonePosture
 import com.standby.amoled.system.PomodoroAlertPlayer
 import com.standby.amoled.system.PomodoroPhase
@@ -205,10 +207,41 @@ class StandByLogicTest {
 
     @Test
     fun autoAodRequiresAProximityReadingOnlyWhenTheSensorExists() {
-        assertTrue(OrientationClassifier.isProximityReadyForStandBy(false, false))
-        assertFalse(OrientationClassifier.isProximityReadyForStandBy(true, false))
-        assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, true))
+        assertTrue(OrientationClassifier.isProximityReadyForStandBy(false, ProximityState.UNKNOWN))
+        assertFalse(OrientationClassifier.isProximityReadyForStandBy(true, ProximityState.UNKNOWN))
+        assertFalse(OrientationClassifier.isProximityReadyForStandBy(true, ProximityState.NEAR))
+        assertTrue(OrientationClassifier.isProximityReadyForStandBy(true, ProximityState.FAR))
         assertFalse(OrientationClassifier.shouldTriggerStandBy(PhonePosture.LANDSCAPE, isProximityNear = true))
+    }
+
+    @Test
+    fun proximityDeadlinesOnlyApplyWhileWakeIsBlocked() {
+        assertEquals(1500L, OrientationClassifier.proximityExitDelayMs(true, ProximityState.UNKNOWN))
+        assertEquals(350L, OrientationClassifier.proximityExitDelayMs(true, ProximityState.NEAR))
+        assertTrue(OrientationClassifier.proximityExitDelayMs(true, ProximityState.FAR) == null)
+        assertTrue(OrientationClassifier.proximityExitDelayMs(false, ProximityState.UNKNOWN) == null)
+    }
+
+    @Test
+    fun proximitySamplesRespectShortRangeAndRejectInvalidReadings() {
+        assertEquals(ProximityState.NEAR, OrientationClassifier.classifyProximity(0f, 1f))
+        assertEquals(ProximityState.FAR, OrientationClassifier.classifyProximity(1f, 1f))
+        assertEquals(ProximityState.NEAR, OrientationClassifier.classifyProximity(2.99f, 5f))
+        assertEquals(ProximityState.FAR, OrientationClassifier.classifyProximity(3f, 5f))
+        for (invalid in listOf(-1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertEquals(ProximityState.UNKNOWN, OrientationClassifier.classifyProximity(invalid, 5f))
+            assertEquals(ProximityState.UNKNOWN, OrientationClassifier.classifyProximity(1f, invalid))
+        }
+        assertEquals(ProximityState.UNKNOWN, OrientationClassifier.classifyProximity(0f, 0f))
+    }
+
+    @Test
+    fun onlyVisibleClockPagesTickEverySecondWhenAwake() {
+        for (page in 0..3) {
+            assertEquals(page < 2, shouldTickSecondsOnPage(page, showSeconds = true, isAodDimmed = false))
+            assertFalse(shouldTickSecondsOnPage(page, showSeconds = false, isAodDimmed = false))
+            assertFalse(shouldTickSecondsOnPage(page, showSeconds = true, isAodDimmed = true))
+        }
     }
 
     @Test

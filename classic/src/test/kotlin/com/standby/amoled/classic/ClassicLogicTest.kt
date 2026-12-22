@@ -233,4 +233,58 @@ class ClassicLogicTest {
         assertEquals(15_000L, pausedMedia.currentPositionMs(50_000L))
         assertEquals(0L, ClassicMediaInfo(durationMs = 0L, isPlaying = true).currentPositionMs(50_000L))
     }
+
+    @Test
+    fun jpegExifOrientationReaderHandlesLittleBigEndianAndFallbacks() {
+        fun buildMinimalJpegExif(littleEndian: Boolean, orientation: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            // SOI
+            out.write(0xFF); out.write(0xD8)
+            // APP1 marker + length (2 + 6("Exif\0\0") + 8(TIFF hdr) + 2(entryCount) + 12(entry) + 4(nextIfd) = 34)
+            out.write(0xFF); out.write(0xE1)
+            out.write(0x00); out.write(34)
+            out.write(byteArrayOf('E'.code.toByte(), 'x'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), 0, 0))
+            if (littleEndian) {
+                out.write(byteArrayOf('I'.code.toByte(), 'I'.code.toByte()))
+                out.write(byteArrayOf(0x2A, 0x00))
+                out.write(byteArrayOf(0x08, 0x00, 0x00, 0x00)) // IFD0 offset = 8
+                out.write(byteArrayOf(0x01, 0x00)) // 1 entry
+                out.write(byteArrayOf(0x12, 0x01)) // Tag 0x0112 Orientation
+                out.write(byteArrayOf(0x03, 0x00)) // SHORT
+                out.write(byteArrayOf(0x01, 0x00, 0x00, 0x00)) // count = 1
+                out.write(byteArrayOf((orientation and 0xFF).toByte(), ((orientation ushr 8) and 0xFF).toByte(), 0x00, 0x00))
+                out.write(byteArrayOf(0x00, 0x00, 0x00, 0x00))
+            } else {
+                out.write(byteArrayOf('M'.code.toByte(), 'M'.code.toByte()))
+                out.write(byteArrayOf(0x00, 0x2A))
+                out.write(byteArrayOf(0x00, 0x00, 0x00, 0x08)) // IFD0 offset = 8
+                out.write(byteArrayOf(0x00, 0x01)) // 1 entry
+                out.write(byteArrayOf(0x01, 0x12)) // Tag 0x0112 Orientation
+                out.write(byteArrayOf(0x00, 0x03)) // SHORT
+                out.write(byteArrayOf(0x00, 0x00, 0x00, 0x01)) // count = 1
+                out.write(byteArrayOf(((orientation ushr 8) and 0xFF).toByte(), (orientation and 0xFF).toByte(), 0x00, 0x00))
+                out.write(byteArrayOf(0x00, 0x00, 0x00, 0x00))
+            }
+            // EOI
+            out.write(0xFF); out.write(0xD9)
+            return out.toByteArray()
+        }
+
+        for (ori in listOf(1, 3, 6, 8)) {
+            assertEquals(
+                ori,
+                ClassicPhotoStore.readJpegExifOrientation(java.io.ByteArrayInputStream(buildMinimalJpegExif(true, ori)))
+            )
+            assertEquals(
+                ori,
+                ClassicPhotoStore.readJpegExifOrientation(java.io.ByteArrayInputStream(buildMinimalJpegExif(false, ori)))
+            )
+        }
+        // Non-JPEG (PNG header) cleanly defaults to NORMAL (1)
+        val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0)
+        assertEquals(
+            ClassicPhotoStore.EXIF_ORIENTATION_NORMAL,
+            ClassicPhotoStore.readJpegExifOrientation(java.io.ByteArrayInputStream(pngHeader))
+        )
+    }
 }

@@ -42,6 +42,7 @@ import com.standby.amoled.classic.core.PomodoroPreset
 import com.standby.amoled.classic.core.PomodoroState
 import com.standby.amoled.classic.service.ClassicBadgeRegistry
 import com.standby.amoled.classic.service.ClassicBadgeSummary
+import com.standby.amoled.classic.system.ClassicAlarmMonitor
 import com.standby.amoled.classic.system.ClassicBatteryInfo
 import com.standby.amoled.classic.system.ClassicBatteryMonitor
 import com.standby.amoled.classic.system.ClassicDeviceQueries
@@ -96,6 +97,7 @@ class ClassicStandByRootView(
     private var mediaInfo = ClassicMediaInfo()
     private var badgeSummary = ClassicBadgeSummary()
     private var nextAlarm: ClassicNextAlarm? = null
+    private var lastAlarmQueryMinuteKey: Long = -1L
     private var pomodoroState = PomodoroState(
         preset = settings.resolvedPomodoroPreset,
         pausedRemainingMs = settings.resolvedPomodoroPreset.focusDurationMs
@@ -111,6 +113,12 @@ class ClassicStandByRootView(
     private var photoFadeAnimator: ValueAnimator? = null
 
     private val pomodoroAudio = ClassicPomodoroAudio(context)
+    private val alarmMonitor = ClassicAlarmMonitor(context) {
+        if (isResumed) {
+            refreshNextAlarm(force = true)
+            refreshStatusWidgets()
+        }
+    }
     private val batteryMonitor = ClassicBatteryMonitor(context) { info ->
         batteryInfo = info
         refreshStatusWidgets()
@@ -204,14 +212,16 @@ class ClassicStandByRootView(
                 refreshEffectiveNightAndAnimate(animate = true)
             }
 
-            nextAlarm = ClassicDeviceQueries.queryNextAlarm(
-                context = context,
-                use24Hour = settings.use24Hour,
-                amLabel = ClassicStringsProvider.forLanguage(settings.language).amLabel,
-                pmLabel = ClassicStringsProvider.forLanguage(settings.language).pmLabel
+            val minuteKey = nowMs / 60_000L
+            if (minuteKey != lastAlarmQueryMinuteKey) {
+                lastAlarmQueryMinuteKey = minuteKey
+                refreshNextAlarm(force = false)
+                refreshStatusWidgets()
+            }
+            val delayMs = ClassicClockMath.nextTickDelayMs(
+                nowMs,
+                tickEverySecond = shouldTickEverySecond()
             )
-            refreshStatusWidgets()
-            val delayMs = ClassicClockMath.nextTickDelayMs(nowMs, tickEverySecond = settings.showSeconds)
             mainHandler.postDelayed(this, delayMs)
         }
     }
@@ -450,6 +460,10 @@ class ClassicStandByRootView(
             refreshBottomPageDots()
             bindPomodoroPage()
             syncMediaProgressTicker()
+            if (isResumed && settings.showSeconds) {
+                mainHandler.removeCallbacks(clockTickRunnable)
+                clockTickRunnable.run()
+            }
             if (showHud) scheduleHudAutoHide()
         }
         pager.setCurrentPage(settings.defaultPage.coerceIn(0, pager.childCount - 1), smooth = false)
@@ -493,9 +507,12 @@ class ClassicStandByRootView(
     fun onHostResume() {
         isResumed = true
         batteryMonitor.start()
+        alarmMonitor.start()
         mediaBridge.start()
         ClassicBadgeRegistry.addListener(badgeListener)
+        photoStore?.refreshAlbumIfStale()
         photoStore?.advanceIfDue(settings.photoIntervalMinutes, settings.photoShuffle)
+        refreshNextAlarm(force = true)
         isScheduledNightNow = computeScheduledNightNow(settings)
         effectiveNightMode = resolveNightEffective()
         palette = computeTargetPalette()
@@ -514,6 +531,7 @@ class ClassicStandByRootView(
         mainHandler.removeCallbacks(slideshowRunnable)
         mainHandler.removeCallbacks(mediaProgressRunnable)
         batteryMonitor.stop()
+        alarmMonitor.stop()
         mediaBridge.stop()
         ClassicBadgeRegistry.removeListener(badgeListener)
     }
@@ -666,6 +684,12 @@ class ClassicStandByRootView(
         }
 
         val nightChanged = (effectiveNightMode != resolveNightEffective()) || (prev.nightMode != settings.nightMode)
+        if (prev.use24Hour != settings.use24Hour ||
+            prev.language != settings.language ||
+            prev.showNextAlarm != settings.showNextAlarm
+        ) {
+            refreshNextAlarm(force = true)
+        }
         refreshEffectiveNightAndAnimate(animate = nightChanged)
 
         if (prev.showSeconds != settings.showSeconds || prev.burnInProtection != settings.burnInProtection) {
@@ -777,6 +801,28 @@ class ClassicStandByRootView(
             appliedBrightness = target
             onBrightnessChanged(target)
         }
+    }
+
+    private fun shouldTickEverySecond(): Boolean {
+        val page = pager.currentPage
+        return settings.showSeconds && (page == 0 || page == 1)
+    }
+
+    private fun refreshNextAlarm(force: Boolean) {
+        if (force) {
+            lastAlarmQueryMinuteKey = System.currentTimeMillis() / 60_000L
+        }
+        if (!settings.showNextAlarm) {
+            nextAlarm = null
+            return
+        }
+        val strings = ClassicStringsProvider.forLanguage(settings.language)
+        nextAlarm = ClassicDeviceQueries.queryNextAlarm(
+            context = context,
+            use24Hour = settings.use24Hour,
+            amLabel = strings.amLabel,
+            pmLabel = strings.pmLabel
+        )
     }
 
     private fun restartTimers() {

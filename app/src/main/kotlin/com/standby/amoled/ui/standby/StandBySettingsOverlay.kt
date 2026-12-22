@@ -627,7 +627,7 @@ fun StandBySettingsOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (onPickPhotos != null && (photoItems.size < PhotoThemeStore.MAX_PHOTOS || albumInfo != null)) {
+                                        if (onPickPhotos != null && photoItems.size < PhotoThemeStore.MAX_PHOTOS) {
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
                                                 color = accent.copy(alpha = 0.14f),

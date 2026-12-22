@@ -58,7 +58,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         preferences = StandByPreferences.getInstance(this)
         mediaMonitor = MediaPlaybackMonitor(this)
-        photoStore = PhotoThemeStore(this).apply { loadExisting() }
+        photoStore = PhotoThemeStore(this)
     }
 
     override fun onAttachedToWindow() {
@@ -124,7 +124,7 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        if (::photoStore.isInitialized) photoStore.loadExisting()
+        photoStore.loadExisting()
         StandByRuntimeState.markForeground(isAodSession = false)
         window?.let { WindowDisplayHelper.applyLowRefreshRate(it) }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -132,18 +132,30 @@ class StandByDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOw
     }
 
     override fun onDreamingStopped() {
-        StandByRuntimeState.markPaused()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        stopDreamSession()
         super.onDreamingStopped()
     }
 
+    private fun stopDreamSession() {
+        if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        StandByRuntimeState.markPaused()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+    }
+
     override fun onDetachedFromWindow() {
+        // The composition belongs to the window. The owners and coroutine scopes belong to the service.
+        stopDreamSession()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDestroy() {
+        stopDreamSession()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         mediaMonitor.release()
         photoStore.release()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         store.clear()
-        super.onDetachedFromWindow()
+        super.onDestroy()
     }
 
     private fun applyWindowBrightness(level: Float) {

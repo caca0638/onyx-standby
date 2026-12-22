@@ -33,6 +33,13 @@ enum class AppLanguage(
 }
 
 @Immutable
+data class PhotoImportStrings(
+    val limitReachedFormat: String,
+    val partialImportFormat: String,
+    val importFailedMsg: String
+)
+
+@Immutable
 data class PomodoroStrings(
     val customLabel: String,
     val configureDesc: String,
@@ -200,6 +207,7 @@ data class StandByStrings(
     val photoAlbumNextBtn: String,
     val photoAlbumChangeBtn: String,
     val photoClearBtn: String,
+    val photoImport: PhotoImportStrings,
     val photoEmptyHint: String,
     val photoAutoColorTitle: String,
     val photoAutoColorSubtitle: String,
@@ -559,6 +567,11 @@ val StringsEn = StandByStrings(
     photoAlbumNextBtn = "Next",
     photoAlbumChangeBtn = "Change",
     photoClearBtn = "Clear",
+    photoImport = PhotoImportStrings(
+        limitReachedFormat = "Photo limit reached (%d max)",
+        partialImportFormat = "Added %d photos (%d skipped — limit %d)",
+        importFailedMsg = "Could not load selected photos"
+    ),
     photoEmptyHint = "Pick up to 50 photos or choose an entire gallery folder/album (unlimited, zero storage permission).",
     photoAutoColorTitle = "Adaptive Photo Colors",
     photoAutoColorSubtitle = "Automatically matches clock & accent hues to each photo",
@@ -812,6 +825,11 @@ val StringsTr = StandByStrings(
     photoAlbumNextBtn = "Sonraki",
     photoAlbumChangeBtn = "Değiştir",
     photoClearBtn = "Temizle",
+    photoImport = PhotoImportStrings(
+        limitReachedFormat = "Fotoğraf sınırına ulaşıldı (en fazla %d)",
+        partialImportFormat = "%d fotoğraf eklendi (%d atlandı — sınır %d)",
+        importFailedMsg = "Seçilen fotoğraflar yüklenemedi"
+    ),
     photoEmptyHint = "En fazla 50 fotoğraf seçebilir ya da tüm bir albüm/klasörü (sınırsız, ek izinsiz) bağlayabilirsin.",
     photoAutoColorTitle = "Fotoğrafa Uyumlu Saat Rengi",
     photoAutoColorSubtitle = "Saat ve vurgu rengini fotoğrafın atmosferine göre otomatik uyarlar",
@@ -1065,6 +1083,11 @@ val StringsEs = StandByStrings(
     photoAlbumNextBtn = "Siguiente",
     photoAlbumChangeBtn = "Cambiar",
     photoClearBtn = "Limpiar",
+    photoImport = PhotoImportStrings(
+        limitReachedFormat = "Límite de fotos alcanzado (máx. %d)",
+        partialImportFormat = "Añadidas %d fotos (%d omitidas — límite %d)",
+        importFailedMsg = "No se pudieron cargar las fotos"
+    ),
     photoEmptyHint = "Elige hasta 50 fotos o selecciona una carpeta/álbum completo (ilimitado, sin permisos).",
     photoAutoColorTitle = "Color Adaptativo de Foto",
     photoAutoColorSubtitle = "Adapta automáticamente el color del reloj y acentos a cada foto",

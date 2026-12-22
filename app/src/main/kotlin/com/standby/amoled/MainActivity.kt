@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -31,6 +32,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.standby.amoled.data.BackgroundMode
 import com.standby.amoled.data.PhotoThemeStore
 import com.standby.amoled.data.StandByPreferences
+import com.standby.amoled.i18n.AppStringsProvider
 import com.standby.amoled.media.MediaPlaybackMonitor
 import com.standby.amoled.system.AppUpdateManager
 import com.standby.amoled.system.ClockTicker
@@ -96,11 +98,33 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handlePickedPhotoUris(uris: List<Uri>) {
-        val limited = uris.take(PhotoThemeStore.MAX_PHOTOS)
-        if (limited.isNotEmpty() && ::photoStore.isInitialized) {
-            photoStore.importUris(limited) { importedCount ->
-                if (importedCount > 0) {
+        if (uris.isNotEmpty() && ::photoStore.isInitialized) {
+            photoStore.importUrisWithResult(uris) { result ->
+                if (result.importedCount > 0) {
                     preferences.update { it.copy(backgroundMode = BackgroundMode.PHOTO) }
+                }
+                val strings = AppStringsProvider.forLanguage(preferences.settings.value.language)
+                val feedback = when {
+                    result.importedCount == 0 && result.skippedForLimitCount > 0 ->
+                        String.format(
+                            java.util.Locale.US,
+                            strings.photoImport.limitReachedFormat,
+                            PhotoThemeStore.MAX_PHOTOS
+                        )
+                    result.importedCount == 0 && result.failedCount > 0 ->
+                        strings.photoImport.importFailedMsg
+                    result.importedCount > 0 && result.skippedForLimitCount > 0 ->
+                        String.format(
+                            java.util.Locale.US,
+                            strings.photoImport.partialImportFormat,
+                            result.importedCount,
+                            result.skippedForLimitCount,
+                            PhotoThemeStore.MAX_PHOTOS
+                        )
+                    else -> null
+                }
+                if (feedback != null) {
+                    Toast.makeText(this, feedback, Toast.LENGTH_SHORT).show()
                 }
             }
         }

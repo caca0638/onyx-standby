@@ -46,9 +46,8 @@ class StandByAutoTriggerService : Service() {
     private var watchActive = false
     private var sensorWakeLock: PowerManager.WakeLock? = null
     private var aodWakeLock: PowerManager.WakeLock? = null
-    private var isProximityNear = false
+    private var proximity = ProximityState.UNKNOWN
     private var hasProximitySensor = false
-    private var proximityReceived = false
     private var proximityMaxRange = 5f
     private var ambientLux: Float? = null
     private var stillLandscapeSinceElapsedMs = 0L
@@ -56,7 +55,14 @@ class StandByAutoTriggerService : Service() {
     private var prevAy: Float? = null
     private var prevAz: Float? = null
     private var nonLandscapeSinceElapsedMs = 0L
-    private var proximityNearSinceElapsedMs = 0L
+
+    // On-change proximity sensors may report once, with no further motion events.
+    private val proximityExitRunnable = Runnable {
+        if (watchActive && !OrientationClassifier.isProximityReadyForStandBy(hasProximitySensor, proximity)) {
+            stopSensorWatch()
+            StandByRuntimeState.log(this, "Sensor check ended, proximity=$proximity")
+        }
+    }
 
     private val stopWatchRunnable = Runnable {
         StandByRuntimeState.log(this, "Sensor check timed out")
@@ -87,18 +93,12 @@ class StandByAutoTriggerService : Service() {
             val now = SystemClock.elapsedRealtime()
             when (event.sensor.type) {
                 Sensor.TYPE_PROXIMITY -> {
-                    val distance = event.values.firstOrNull() ?: return
-                    if (!distance.isFinite() || distance < 0f) return
-                    val near = distance < minOf(proximityMaxRange, 3f)
-                    if (!proximityReceived || near != isProximityNear) {
-                        StandByRuntimeState.log(this@StandByAutoTriggerService, "Proximity near=$near")
-                    }
-                    proximityReceived = true
-                    if (near && !isProximityNear) proximityNearSinceElapsedMs = now
-                    isProximityNear = near
-                    if (isProximityNear) {
-                        stillLandscapeSinceElapsedMs = 0L
-                    }
+                    val next = OrientationClassifier.classifyProximity(
+                        event.values.firstOrNull() ?: Float.NaN, proximityMaxRange
+                    )
+                    if (next == proximity) return
+                    proximity = next
+                    updateProximityDeadline()
                 }
 
                 Sensor.TYPE_LIGHT -> {
@@ -126,12 +126,12 @@ class StandByAutoTriggerService : Service() {
 
                     val proximityReady = OrientationClassifier.isProximityReadyForStandBy(
                         hasProximitySensor = hasProximitySensor,
-                        proximityReceived = proximityReceived
+                        state = proximity
                     )
 
                     if (OrientationClassifier.shouldTriggerStandBy(
                             posture = posture,
-                            isProximityNear = isProximityNear,
+                            isProximityNear = proximity == ProximityState.NEAR,
                             ambientLux = ambientLux,
                             isStationary = isStationary
                         )
@@ -142,7 +142,7 @@ class StandByAutoTriggerService : Service() {
                         } else if (proximityReady && now - stillLandscapeSinceElapsedMs >= REQUIRED_STILL_LANDSCAPE_MS) {
                             StandByRuntimeState.log(
                                 this@StandByAutoTriggerService,
-                                "Landscape confirmed, proximity received=$proximityReceived"
+                                "Landscape confirmed, proximity=$proximity"
                             )
                             stopSensorWatch()
                             launchStandByAod()
@@ -154,17 +154,16 @@ class StandByAutoTriggerService : Service() {
                         } else if (nonLandscapeSinceElapsedMs == 0L) {
                             nonLandscapeSinceElapsedMs = now
                         }
-                        val heldSince = if (isProximityNear) proximityNearSinceElapsedMs else nonLandscapeSinceElapsedMs
-                        if (heldSince != 0L && OrientationClassifier.shouldEarlyExitSensorWatch(
+                        if (nonLandscapeSinceElapsedMs != 0L && OrientationClassifier.shouldEarlyExitSensorWatch(
                                 posture = posture,
-                                isProximityNear = isProximityNear,
-                                nonLandscapeHeldMs = now - heldSince,
+                                isProximityNear = false,
+                                nonLandscapeHeldMs = now - nonLandscapeSinceElapsedMs,
                                 isStationary = isStationary
                             )
                         ) {
                             StandByRuntimeState.log(
                                 this@StandByAutoTriggerService,
-                                "Sensor check ended early, posture=$posture, proximity near=$isProximityNear"
+                                "Sensor check ended early, posture=$posture, proximity=$proximity"
                             )
                             stopSensorWatch()
                         }
@@ -305,9 +304,8 @@ class StandByAutoTriggerService : Service() {
         val proximitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)
         val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
 
-        isProximityNear = false
+        proximity = ProximityState.UNKNOWN
         hasProximitySensor = proximitySensor != null
-        proximityReceived = false
         proximityMaxRange = proximitySensor?.maximumRange ?: 5f
         ambientLux = null
         stillLandscapeSinceElapsedMs = 0L
@@ -315,7 +313,6 @@ class StandByAutoTriggerService : Service() {
         prevAy = null
         prevAz = null
         nonLandscapeSinceElapsedMs = 0L
-        proximityNearSinceElapsedMs = 0L
         watchActive = true
 
         // Brief partial wake lock so the CPU stays awake just long enough to sample orientation
@@ -329,30 +326,36 @@ class StandByAutoTriggerService : Service() {
             }
         }.getOrNull()
 
-        sensorManager.registerListener(
-            sensorListener,
-            orientationSensor,
-            SENSOR_WATCH_SAMPLING_US
-        )
-        if (proximitySensor != null) {
-            sensorManager.registerListener(
-                sensorListener,
-                proximitySensor,
-                SENSOR_WATCH_SAMPLING_US
-            )
+        if (!registerWatchSensor(orientationSensor) ||
+            (proximitySensor != null && !registerWatchSensor(proximitySensor))
+        ) {
+            stopSensorWatch()
+            return
         }
-        if (lightSensor != null) {
-            sensorManager.registerListener(
-                sensorListener,
-                lightSensor,
-                SENSOR_WATCH_SAMPLING_US
-            )
-        }
+        updateProximityDeadline()
+        // Ambient light is optional. A missing sample leaves ambientLux null.
+        if (lightSensor != null) registerWatchSensor(lightSensor)
 
         mainHandler.postDelayed(stopWatchRunnable, SENSOR_WATCH_TIMEOUT_MS)
     }
 
+    private fun updateProximityDeadline() {
+        mainHandler.removeCallbacks(proximityExitRunnable)
+        val delayMs = OrientationClassifier.proximityExitDelayMs(hasProximitySensor, proximity) ?: return
+        stillLandscapeSinceElapsedMs = 0L
+        mainHandler.postDelayed(proximityExitRunnable, delayMs)
+    }
+
+    private fun registerWatchSensor(sensor: Sensor): Boolean {
+        val registered = runCatching {
+            sensorManager.registerListener(sensorListener, sensor, SENSOR_WATCH_SAMPLING_US)
+        }.getOrDefault(false)
+        if (!registered) StandByRuntimeState.log(this, "Sensor registration failed, type=${sensor.type}")
+        return registered
+    }
+
     private fun stopSensorWatch() {
+        mainHandler.removeCallbacks(proximityExitRunnable)
         mainHandler.removeCallbacks(stopWatchRunnable)
         if (watchActive) {
             runCatching { sensorManager.unregisterListener(sensorListener) }

@@ -9,8 +9,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import com.standby.amoled.classic.ui.ClassicColorSpectrum
+import java.io.InputStream
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.random.Random
@@ -44,6 +46,8 @@ class ClassicPhotoStore(
     private var albumName: String? = prefs.getString(KEY_ALBUM_NAME, null)
     @Volatile
     private var cachedAlbumChildren: List<String> = emptyList()
+    @Volatile
+    private var lastAlbumScanElapsedMs: Long = 0L
     @Volatile
     private var released = false
 
@@ -106,9 +110,41 @@ class ClassicPhotoStore(
                 .apply()
             albumName = folderName
             cachedAlbumChildren = children
+            lastAlbumScanElapsedMs = SystemClock.elapsedRealtime()
             totalPhotoCount = children.size
             decodeAndPublish(children, 0)
             mainHandler.post { onDone(children.size) }
+        }
+    }
+
+    fun refreshAlbumIfStale(force: Boolean = false) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
+        val treeStr = prefs.getString(KEY_ALBUM_TREE_URI, null)
+        if (treeStr.isNullOrBlank()) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && cachedAlbumChildren.isNotEmpty() && (now - lastAlbumScanElapsedMs) < ALBUM_CACHE_TTL_MS) {
+            return
+        }
+        worker.execute {
+            if (released) return@execute
+            val scanned = scanAlbumTreeUris(Uri.parse(treeStr))
+            lastAlbumScanElapsedMs = SystemClock.elapsedRealtime()
+            val prevCount = totalPhotoCount
+            cachedAlbumChildren = scanned
+            totalPhotoCount = scanned.size
+            if (scanned.isEmpty()) {
+                if (activeFrame != null) publishFrame(null)
+                return@execute
+            }
+            val currentUri = activeFrame?.uriString
+            if (currentUri == null || !scanned.contains(currentUri)) {
+                val idx = prefs.getInt(KEY_CURRENT_INDEX, 0).coerceIn(0, scanned.lastIndex)
+                decodeAndPublish(scanned, idx)
+            } else if (prevCount != scanned.size) {
+                activeFrame?.let { frame ->
+                    publishFrame(frame.copy(totalCount = scanned.size))
+                }
+            }
         }
     }
 
@@ -151,6 +187,7 @@ class ClassicPhotoStore(
                 .apply()
             albumName = null
             cachedAlbumChildren = emptyList()
+            lastAlbumScanElapsedMs = 0L
             totalPhotoCount = 0
             publishFrame(null)
         }
@@ -167,6 +204,7 @@ class ClassicPhotoStore(
         if (!treeStr.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             if (cachedAlbumChildren.isEmpty()) {
                 cachedAlbumChildren = scanAlbumTreeUris(Uri.parse(treeStr))
+                lastAlbumScanElapsedMs = SystemClock.elapsedRealtime()
             }
             if (cachedAlbumChildren.isNotEmpty()) return cachedAlbumChildren
         }
@@ -233,6 +271,12 @@ class ClassicPhotoStore(
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val exifOrientation = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    readJpegExifOrientation(stream)
+                } ?: EXIF_ORIENTATION_NORMAL
+            }.getOrDefault(EXIF_ORIENTATION_NORMAL)
+
             var sampleSize = 1
             while ((bounds.outWidth / sampleSize) > maxDimPx * 2 ||
                 (bounds.outHeight / sampleSize) > maxDimPx * 2
@@ -246,21 +290,43 @@ class ClassicPhotoStore(
             val raw = appContext.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, opts)
             } ?: return null
-            scaleDownIfNeeded(raw, maxDimPx)
+            normalizeBitmap(raw, exifOrientation, maxDimPx)
         }.getOrNull()
     }
 
-    private fun scaleDownIfNeeded(src: Bitmap, maxDimPx: Int): Bitmap {
+    private fun normalizeBitmap(src: Bitmap, exifOrientation: Int, maxDimPx: Int): Bitmap {
         val w = src.width
         val h = src.height
-        if (w <= maxDimPx && h <= maxDimPx) return src
-        val ratio = minOf(maxDimPx.toFloat() / w.toFloat(), maxDimPx.toFloat() / h.toFloat())
-        val matrix = Matrix().apply { postScale(ratio, ratio) }
-        val scaled = Bitmap.createBitmap(src, 0, 0, w, h, matrix, true)
-        if (scaled != src) {
+        val needsScale = w > maxDimPx || h > maxDimPx
+        val needsTransform = exifOrientation != EXIF_ORIENTATION_NORMAL
+        if (!needsScale && !needsTransform) return src
+
+        val matrix = Matrix()
+        if (needsScale) {
+            val ratio = minOf(maxDimPx.toFloat() / w.toFloat(), maxDimPx.toFloat() / h.toFloat())
+            matrix.postScale(ratio, ratio)
+        }
+        when (exifOrientation) {
+            EXIF_ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            EXIF_ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            EXIF_ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            EXIF_ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            EXIF_ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            EXIF_ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            EXIF_ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        }
+        if (matrix.isIdentity) return src
+        val transformed = Bitmap.createBitmap(src, 0, 0, w, h, matrix, true)
+        if (transformed != src) {
             src.recycle()
         }
-        return scaled
+        return transformed
     }
 
     private fun extractHarmonyFromBitmap(bmp: Bitmap): Int {
@@ -291,7 +357,17 @@ class ClassicPhotoStore(
 
     companion object {
         const val MAX_PHOTOS = 20
+        const val EXIF_ORIENTATION_NORMAL = 1
+        const val EXIF_ORIENTATION_FLIP_HORIZONTAL = 2
+        const val EXIF_ORIENTATION_ROTATE_180 = 3
+        const val EXIF_ORIENTATION_FLIP_VERTICAL = 4
+        const val EXIF_ORIENTATION_TRANSPOSE = 5
+        const val EXIF_ORIENTATION_ROTATE_90 = 6
+        const val EXIF_ORIENTATION_TRANSVERSE = 7
+        const val EXIF_ORIENTATION_ROTATE_270 = 8
         private const val MAX_ALBUM_SCAN = 250
+        private const val ALBUM_CACHE_TTL_MS = 60_000L
+        private const val MAX_EXIF_HEADER_BYTES = 65_536
         private const val MAX_DIM_PX = 720
         private const val PREFS_NAME = "onyx_classic_photos"
         private const val KEY_PHOTO_URIS = "photo_uris"
@@ -299,6 +375,91 @@ class ClassicPhotoStore(
         private const val KEY_ALBUM_NAME = "album_name"
         private const val KEY_CURRENT_INDEX = "current_index"
         private const val KEY_LAST_CHANGE_MS = "last_change_ms"
+
+        /**
+         * API 19-safe pure-Kotlin JPEG EXIF APP1 Orientation reader (avoids API 24 ExifInterface(InputStream)).
+         * Reads at most 64 KB from the JPEG header and returns an EXIF orientation value in 1..8.
+         */
+        internal fun readJpegExifOrientation(input: InputStream): Int {
+            val buf = ByteArray(MAX_EXIF_HEADER_BYTES)
+            var total = 0
+            while (total < buf.size) {
+                val n = input.read(buf, total, buf.size - total)
+                if (n <= 0) break
+                total += n
+            }
+            if (total < 12) return EXIF_ORIENTATION_NORMAL
+            // JPEG SOI marker 0xFF 0xD8
+            if ((buf[0].toInt() and 0xFF) != 0xFF || (buf[1].toInt() and 0xFF) != 0xD8) {
+                return EXIF_ORIENTATION_NORMAL
+            }
+            var pos = 2
+            while (pos + 4 <= total) {
+                if ((buf[pos].toInt() and 0xFF) != 0xFF) break
+                while (pos < total && (buf[pos].toInt() and 0xFF) == 0xFF) pos++
+                if (pos >= total) break
+                val marker = buf[pos++].toInt() and 0xFF
+                if (marker == 0xD9 || marker == 0xDA) break // EOI or SOS
+                if (pos + 2 > total) break
+                val segLen = ((buf[pos].toInt() and 0xFF) shl 8) or (buf[pos + 1].toInt() and 0xFF)
+                if (segLen < 2 || pos + segLen > total) break
+                if (marker == 0xE1 && segLen >= 16) {
+                    val hdr = pos + 2
+                    if (buf[hdr] == 'E'.code.toByte() &&
+                        buf[hdr + 1] == 'x'.code.toByte() &&
+                        buf[hdr + 2] == 'i'.code.toByte() &&
+                        buf[hdr + 3] == 'f'.code.toByte() &&
+                        buf[hdr + 4] == 0.toByte() &&
+                        buf[hdr + 5] == 0.toByte()
+                    ) {
+                        return parseTiffOrientation(buf, tiffStart = hdr + 6, limit = pos + segLen)
+                    }
+                }
+                pos += segLen
+            }
+            return EXIF_ORIENTATION_NORMAL
+        }
+
+        private fun parseTiffOrientation(buf: ByteArray, tiffStart: Int, limit: Int): Int {
+            if (tiffStart + 8 > limit) return EXIF_ORIENTATION_NORMAL
+            val littleEndian = when {
+                buf[tiffStart] == 'I'.code.toByte() && buf[tiffStart + 1] == 'I'.code.toByte() -> true
+                buf[tiffStart] == 'M'.code.toByte() && buf[tiffStart + 1] == 'M'.code.toByte() -> false
+                else -> return EXIF_ORIENTATION_NORMAL
+            }
+            fun u16(o: Int): Int = if (littleEndian) {
+                (buf[o].toInt() and 0xFF) or ((buf[o + 1].toInt() and 0xFF) shl 8)
+            } else {
+                ((buf[o].toInt() and 0xFF) shl 8) or (buf[o + 1].toInt() and 0xFF)
+            }
+            fun u32(o: Int): Int = if (littleEndian) {
+                (buf[o].toInt() and 0xFF) or
+                    ((buf[o + 1].toInt() and 0xFF) shl 8) or
+                    ((buf[o + 2].toInt() and 0xFF) shl 16) or
+                    ((buf[o + 3].toInt() and 0xFF) shl 24)
+            } else {
+                ((buf[o].toInt() and 0xFF) shl 24) or
+                    ((buf[o + 1].toInt() and 0xFF) shl 16) or
+                    ((buf[o + 2].toInt() and 0xFF) shl 8) or
+                    (buf[o + 3].toInt() and 0xFF)
+            }
+            if (u16(tiffStart + 2) != 0x002A) return EXIF_ORIENTATION_NORMAL
+            val ifdOffset = u32(tiffStart + 4)
+            if (ifdOffset < 8) return EXIF_ORIENTATION_NORMAL
+            val ifdStart = tiffStart + ifdOffset
+            if (ifdStart + 2 > limit) return EXIF_ORIENTATION_NORMAL
+            val entryCount = u16(ifdStart)
+            for (i in 0 until entryCount) {
+                val entry = ifdStart + 2 + i * 12
+                if (entry + 12 > limit) break
+                val tag = u16(entry)
+                if (tag == 0x0112) { // Orientation
+                    val value = u16(entry + 8)
+                    return if (value in 1..8) value else EXIF_ORIENTATION_NORMAL
+                }
+            }
+            return EXIF_ORIENTATION_NORMAL
+        }
 
         fun computeSlideshowDelayMs(
             intervalMinutes: Int,

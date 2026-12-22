@@ -123,6 +123,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+internal fun shouldTickSecondsOnPage(settledPage: Int, showSeconds: Boolean, isAodDimmed: Boolean): Boolean =
+    settledPage in 0..1 && ClockTicker.shouldTickEverySecond(showSeconds, isAodDimmed)
+
 @Composable
 fun StandByScreen(
     preferences: StandByPreferences,
@@ -510,9 +513,19 @@ fun StandByScreen(
         }
     }
 
+    val pageCount = if (settings.showPomodoroPage) 4 else 3
+    val pagerState = rememberPagerState(
+        initialPage = settings.defaultPage.coerceIn(0, pageCount - 1),
+        pageCount = { pageCount }
+    )
+    // Keep clock formatting stable during a swipe. Only the settled page drives the timer.
+    val tickEverySecond = shouldTickSecondsOnPage(
+        pagerState.settledPage, settings.showSeconds, isAodDimmed
+    )
+
     // Smart clock loop: pauses completely when backgrounded; ticks per-minute unless seconds visibly shown
     LaunchedEffect(
-        showSecondsEffectively,
+        tickEverySecond,
         isLifecycleResumed,
         settings.nightScheduleStartMinutes,
         settings.nightScheduleEndMinutes
@@ -531,7 +544,7 @@ fun StandByScreen(
             }
             val delayMs = ClockTicker.nextTickDelayMs(
                 epochMs = System.currentTimeMillis(),
-                tickEverySecond = showSecondsEffectively
+                tickEverySecond = tickEverySecond
             )
             delay(delayMs)
         }
@@ -627,12 +640,6 @@ fun StandByScreen(
         label = "burnInY"
     )
 
-    // Dynamic page count (3 standard pages + optional 4th Pomodoro page)
-    val pageCount = if (settings.showPomodoroPage) 4 else 3
-    val pagerState = rememberPagerState(
-        initialPage = settings.defaultPage.coerceIn(0, pageCount - 1),
-        pageCount = { pageCount }
-    )
     LaunchedEffect(pageCount) {
         if (pagerState.currentPage >= pageCount) {
             pagerState.scrollToPage(pageCount - 1)

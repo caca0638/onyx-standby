@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -137,6 +138,69 @@ private object Api21AlarmHelper {
             label = label,
             isCalendarReminder = ClassicDeviceQueries.isCalendarReminderSource(info.showIntent?.creatorPackage)
         )
+    }
+}
+
+class ClassicAlarmMonitor(
+    context: Context,
+    private val onChange: () -> Unit
+) {
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var registered = false
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            onChange()
+        }
+    }
+
+    private val legacyObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            onChange()
+        }
+    }
+
+    fun start() {
+        if (registered) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val filter = IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Api33ReceiverHelper.registerNotExported(appContext, receiver, filter)
+                } else {
+                    @Suppress("DEPRECATION")
+                    appContext.registerReceiver(receiver, filter)
+                }
+                registered = true
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val uri = Settings.System.getUriFor(Settings.System.NEXT_ALARM_FORMATTED)
+            if (uri != null) {
+                runCatching {
+                    appContext.contentResolver.registerContentObserver(uri, false, legacyObserver)
+                    registered = true
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        if (!registered) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            runCatching { appContext.unregisterReceiver(receiver) }
+        } else {
+            runCatching { appContext.contentResolver.unregisterContentObserver(legacyObserver) }
+        }
+        registered = false
+    }
+}
+
+@android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
+private object Api33ReceiverHelper {
+    fun registerNotExported(context: Context, receiver: BroadcastReceiver, filter: IntentFilter) {
+        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
     }
 }
 
