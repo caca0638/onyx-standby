@@ -15,7 +15,7 @@ For Android 4.4–7.1 phones, **Onyx Classic** is a separate offline edition wit
    - Open *Settings → Apps → Onyx StandBy* (on Xiaomi / POCO / Redmi: *Apps → Manage apps → Onyx StandBy*).
    - Tap the `⋮` menu in the top-right corner and choose **Allow restricted settings** (on Xiaomi / POCO / Redmi, scroll to the bottom of the App Info screen if there is no `⋮` menu).
    - Go back to Onyx StandBy Settings and enable Notification Access for media controls and notification icons.
-4. **Android 4.4–7.1 (Onyx Classic):** Download `OnyxClassic-v*.apk` from the newest `classic-v*` tag on [GitHub Releases](https://github.com/caca0638/onyx-standby/releases). It uses standard Android `View`/`Canvas` and works offline.
+4. **Android 4.4–7.1 (Onyx Classic):** Download `OnyxClassic-v*.apk` from the newest `classic-v*` tag on [GitHub Releases](https://github.com/caca0638/onyx-standby/releases). It uses standard Android `View`/`Canvas` and works completely offline (no internet permission or in-app updater) — to get notified of new Classic builds, use **Watch → Custom → Releases** on GitHub or track `classic-v*` / `OnyxClassic-.*\.apk` in [Obtainium](https://github.com/ImranR98/Obtainium).
 
 ## Screenshots
 
