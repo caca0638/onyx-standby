@@ -123,8 +123,11 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal fun shouldTickSecondsOnPage(settledPage: Int, showSeconds: Boolean, isAodDimmed: Boolean): Boolean =
-    settledPage in 0..1 && ClockTicker.shouldTickEverySecond(showSeconds, isAodDimmed)
+internal fun effectiveClockSeconds(showSeconds: Boolean, effectiveNightMode: Boolean, isAodDimmed: Boolean): Boolean =
+    ClockTicker.shouldTickEverySecond(showSeconds && !effectiveNightMode, isAodDimmed)
+
+internal fun shouldTickSecondsOnPage(settledPage: Int, effectiveShowSeconds: Boolean): Boolean =
+    settledPage in 0..1 && effectiveShowSeconds
 
 @Composable
 fun StandByScreen(
@@ -391,11 +394,8 @@ fun StandByScreen(
 
     val isAodDimmed = isAodSession && !isAodAwake && !hasActiveOverlay
     val isPhotoBackgroundActive = settings.backgroundMode == BackgroundMode.PHOTO && activePhotoFrame != null
-    val showSecondsEffectively = ClockTicker.shouldTickEverySecond(
-        showSeconds = settings.showSeconds,
-        isAodDimmed = isAodDimmed
-    )
-    val palette = rememberStandByPalette(
+    val effectiveShowSeconds = effectiveClockSeconds(settings.showSeconds, effectiveNightMode, isAodDimmed)
+    val basePalette = rememberStandByPalette(
         settings = settings,
         isAodDimmed = isAodDimmed,
         accentOverride = previewAccentOverride,
@@ -406,6 +406,11 @@ fun StandByScreen(
         isPhotoActive = isPhotoBackgroundActive,
         isNightActive = effectiveNightMode
     )
+    val palette = remember(basePalette) {
+        if (basePalette.isNight) {
+            basePalette.copy(secondaryText = NightPaletteHelper.softenSecondaryText(basePalette.secondaryText))
+        } else basePalette
+    }
 
     val photoLayerAlphaState = animateFloatAsState(
         targetValue = if (isPhotoBackgroundActive && !isAodDimmed) 1f else 0f,
@@ -519,9 +524,7 @@ fun StandByScreen(
         pageCount = { pageCount }
     )
     // Keep clock formatting stable during a swipe. Only the settled page drives the timer.
-    val tickEverySecond = shouldTickSecondsOnPage(
-        pagerState.settledPage, settings.showSeconds, isAodDimmed
-    )
+    val tickEverySecond = shouldTickSecondsOnPage(pagerState.settledPage, effectiveShowSeconds)
 
     // Smart clock loop: pauses completely when backgrounded; ticks per-minute unless seconds visibly shown
     LaunchedEffect(
@@ -905,7 +908,7 @@ fun StandByScreen(
                         isAodDimmed = isAodDimmed,
                         isPageActive = isPageActive,
                         isClockVisible = isClockVisible,
-                        showSeconds = showSecondsEffectively,
+                        showSeconds = effectiveShowSeconds,
                         onBadgeClick = onBadgeClick,
                         onPlayPause = onPlayPause,
                         onNext = onNext,
@@ -925,7 +928,7 @@ fun StandByScreen(
                         isAodDimmed = isAodDimmed,
                         isClockVisible = isClockVisible,
                         hideBottomStrip = showHud && !hasActiveOverlay,
-                        showSeconds = showSecondsEffectively,
+                        showSeconds = effectiveShowSeconds,
                         onBadgeClick = onBadgeClick,
                         onPlayPause = onPlayPause
                     )
@@ -1489,7 +1492,12 @@ private fun SplitStandByPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    BatteryPill(battery = battery, palette = palette, compact = alarm.triggerTimeMs != null)
+                    BatteryPill(
+                        battery = battery,
+                        palette = palette,
+                        compact = alarm.triggerTimeMs != null,
+                        isAodDimmed = isAodDimmed
+                    )
                     AlarmPill(
                         alarm = alarm,
                         use24Hour = settings.use24Hour,
@@ -1572,7 +1580,12 @@ private fun SplitStandByPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    BatteryPill(battery = battery, palette = palette, compact = alarm.triggerTimeMs != null)
+                    BatteryPill(
+                        battery = battery,
+                        palette = palette,
+                        compact = alarm.triggerTimeMs != null,
+                        isAodDimmed = isAodDimmed
+                    )
                     AlarmPill(
                         alarm = alarm,
                         use24Hour = settings.use24Hour,

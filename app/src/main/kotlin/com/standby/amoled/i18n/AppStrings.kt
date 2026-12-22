@@ -40,6 +40,12 @@ data class PhotoImportStrings(
 )
 
 @Immutable
+data class StatusPolishStrings(
+    val chargePausedLabel: String,
+    val musicIdleWhisper: String
+)
+
+@Immutable
 data class PomodoroStrings(
     val customLabel: String,
     val configureDesc: String,
@@ -64,7 +70,8 @@ data class PomodoroStrings(
     val focusSingleDoneBanner: String,
     val breakDoneBanner: String,
     val soundOnDesc: String,
-    val soundOffDesc: String
+    val soundOffDesc: String,
+    val endsAtFormat: String
 ) {
     fun soundStyleLabel(style: PomodoroSoundStyle): String = when (style) {
         PomodoroSoundStyle.ZEN_BELL -> soundZen
@@ -132,6 +139,7 @@ data class StandByStrings(
     val resetDesc: String,
     val skipPhaseDesc: String,
     val pomodoro: PomodoroStrings,
+    val statusPolish: StatusPolishStrings,
     // Settings
     val settingsTitle: String,
     val settingsSubtitleDream: String,
@@ -491,7 +499,12 @@ val StringsEn = StandByStrings(
         focusSingleDoneBanner = "Focus session complete",
         breakDoneBanner = "Break over • Ready to focus",
         soundOnDesc = "Sound on",
-        soundOffDesc = "Sound muted"
+        soundOffDesc = "Sound muted",
+        endsAtFormat = "Ends %s"
+    ),
+    statusPolish = StatusPolishStrings(
+        chargePausedLabel = "Charge paused",
+        musicIdleWhisper = "Waiting for music"
     ),
     settingsTitle = "Onyx StandBy Settings",
     settingsSubtitleDream = "Screen Saver Mode Active",
@@ -749,7 +762,12 @@ val StringsTr = StandByStrings(
         focusSingleDoneBanner = "Odaklanma oturumu tamamlandı",
         breakDoneBanner = "Mola bitti • Odaklanmaya hazır",
         soundOnDesc = "Ses açık",
-        soundOffDesc = "Ses kapalı"
+        soundOffDesc = "Ses kapalı",
+        endsAtFormat = "Bitiş %s"
+    ),
+    statusPolish = StatusPolishStrings(
+        chargePausedLabel = "Şarj duraklatıldı",
+        musicIdleWhisper = "Müzik bekleniyor"
     ),
     settingsTitle = "Onyx StandBy Ayarları",
     settingsSubtitleDream = "Ekran Koruyucu Modu Aktif",
@@ -1007,7 +1025,12 @@ val StringsEs = StandByStrings(
         focusSingleDoneBanner = "Sesión de enfoque completada",
         breakDoneBanner = "Descanso terminado • Listo para enfocar",
         soundOnDesc = "Sonido activado",
-        soundOffDesc = "Silenciado"
+        soundOffDesc = "Silenciado",
+        endsAtFormat = "Fin %s"
+    ),
+    statusPolish = StatusPolishStrings(
+        chargePausedLabel = "Carga pausada",
+        musicIdleWhisper = "Esperando música"
     ),
     settingsTitle = "Ajustes de Onyx StandBy",
     settingsSubtitleDream = "Salvapantallas Activo",

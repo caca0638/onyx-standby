@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.standby.amoled.classic.core.ClassicClockMath
 import com.standby.amoled.classic.core.ClassicSettings
 import com.standby.amoled.classic.core.ClassicStringsProvider
 import com.standby.amoled.classic.core.PomodoroPhase
@@ -410,7 +411,8 @@ class ClassicPomodoroView(
             canvas.drawArc(arcRect, -90f, sweep, false, arcPaint)
 
             val strings = ClassicStringsProvider.forLanguage(settings.language)
-            val countdown = PomodoroState.formatCountdown(state.remainingMs(nowElapsedMs))
+            val remaining = state.remainingMs(nowElapsedMs)
+            val countdown = PomodoroState.formatCountdown(remaining)
 
             textPaint.typeface = Typeface.DEFAULT_BOLD
             textPaint.color = ringColor
@@ -431,8 +433,20 @@ class ClassicPomodoroView(
             textPaint.typeface = Typeface.DEFAULT
             textPaint.color = palette.secondaryText
             textPaint.textSize = (size * 0.06f).coerceIn(10f * density, 13f * density)
+            val statusLabel = if (state.isRunning && remaining > 0L) {
+                val endClock = ClassicClockMath.formatEndTime(
+                    remainingMs = remaining,
+                    nowEpochMs = System.currentTimeMillis(),
+                    use24Hour = settings.use24Hour,
+                    amLabel = strings.amLabel,
+                    pmLabel = strings.pmLabel
+                )
+                strings.pomodoroEndsAtFormat.format(endClock)
+            } else {
+                strings.focusReady
+            }
             canvas.drawText(
-                if (state.isRunning) strings.focusRunning else strings.focusReady,
+                statusLabel,
                 cx,
                 cy + size * 0.22f,
                 textPaint

@@ -77,6 +77,19 @@ object AlarmMonitor {
         }
     }.distinctUntilChanged()
 
+    fun formatAlarmCountdown(
+        triggerTimeMs: Long,
+        nowMs: Long,
+        isCalendarReminder: Boolean,
+        hourUnit: String,
+        minUnit: String
+    ): String? {
+        if (isCalendarReminder || triggerTimeMs <= nowMs) return null
+        val remainingMs = triggerTimeMs - nowMs
+        if (remainingMs !in 1L..(18L * 60L * 60_000L)) return null
+        return formatRemainingDuration(remainingMs, hourUnit, minUnit)
+    }
+
     fun formatAlarmLabel(
         triggerTimeMs: Long,
         nowMs: Long,

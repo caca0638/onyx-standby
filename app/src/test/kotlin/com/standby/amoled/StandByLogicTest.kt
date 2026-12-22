@@ -15,11 +15,13 @@ import com.standby.amoled.media.NotificationBadgeCandidate
 import com.standby.amoled.system.AlarmMonitor
 import com.standby.amoled.system.AodScreenOffGuard
 import com.standby.amoled.system.AppUpdateManager
+import com.standby.amoled.system.BatteryMonitor
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.system.ClockTicker
 import com.standby.amoled.system.OrientationClassifier
 import com.standby.amoled.system.ProximityState
+import com.standby.amoled.ui.standby.effectiveClockSeconds
 import com.standby.amoled.ui.standby.shouldTickSecondsOnPage
 import com.standby.amoled.system.PhonePosture
 import com.standby.amoled.system.PomodoroAlertPlayer
@@ -238,10 +240,23 @@ class StandByLogicTest {
     @Test
     fun onlyVisibleClockPagesTickEverySecondWhenAwake() {
         for (page in 0..3) {
-            assertEquals(page < 2, shouldTickSecondsOnPage(page, showSeconds = true, isAodDimmed = false))
-            assertFalse(shouldTickSecondsOnPage(page, showSeconds = false, isAodDimmed = false))
-            assertFalse(shouldTickSecondsOnPage(page, showSeconds = true, isAodDimmed = true))
+            assertEquals(page < 2, shouldTickSecondsOnPage(page, effectiveShowSeconds = true))
+            assertFalse(shouldTickSecondsOnPage(page, effectiveShowSeconds = false))
         }
+    }
+
+    @Test
+    fun nightAndDimmedClocksSuppressSecondsUntilNormalModeReturns() {
+        val settings = StandBySettings(showSeconds = true)
+        for (night in listOf(false, true)) {
+            for (dimmed in listOf(false, true)) {
+                val seconds = effectiveClockSeconds(settings.showSeconds, night, dimmed)
+                assertEquals(!night && !dimmed, seconds)
+                assertEquals(seconds, shouldTickSecondsOnPage(0, seconds))
+                assertFalse(effectiveClockSeconds(false, night, dimmed))
+            }
+        }
+        assertTrue(effectiveClockSeconds(settings.showSeconds, effectiveNightMode = false, isAodDimmed = false))
     }
 
     @Test
@@ -341,6 +356,56 @@ class StandByLogicTest {
                 nonLandscapeHeldMs = 5000L
             )
         )
+    }
+
+    @Test
+    fun thermalWarningUsesInclusiveThresholdsAndClearsWithoutData() {
+        assertFalse(BatteryMonitor.resolveThermalWarningVisible(null, true))
+        assertFalse(BatteryMonitor.resolveThermalWarningVisible(419, false))
+        assertTrue(BatteryMonitor.resolveThermalWarningVisible(420, false))
+        assertTrue(BatteryMonitor.resolveThermalWarningVisible(430, true))
+        assertTrue(BatteryMonitor.resolveThermalWarningVisible(401, true))
+        assertFalse(BatteryMonitor.resolveThermalWarningVisible(400, true))
+        assertFalse(BatteryMonitor.resolveThermalWarningVisible(399, false))
+    }
+
+    @Test
+    fun batteryLabelsRoundTemperatureAndCeilMinutes() {
+        assertEquals("36°C", BatteryMonitor.formatTempC(364))
+        assertEquals("37°C", BatteryMonitor.formatTempC(365))
+        assertEquals("<1dk", BatteryMonitor.formatChargeDuration(59_999L, "sa", "dk"))
+        assertEquals("1dk", BatteryMonitor.formatChargeDuration(60_000L, "sa", "dk"))
+        assertEquals("2dk", BatteryMonitor.formatChargeDuration(60_001L, "sa", "dk"))
+        assertEquals("1h", BatteryMonitor.formatChargeDuration(3_599_999L, "h", "m"))
+        assertEquals("1h 1m", BatteryMonitor.formatChargeDuration(3_600_001L, "h", "m"))
+    }
+
+    @Test
+    fun alarmCountdownOnlyShowsUpcomingAlarmsWithinEighteenHours() {
+        val now = 1_700_000_000_000L
+        val limit = 18L * 3_600_000L
+        fun countdown(delta: Long, calendar: Boolean = false) =
+            AlarmMonitor.formatAlarmCountdown(now + delta, now, calendar, "sa", "dk")
+
+        assertEquals(null, countdown(-1L))
+        assertEquals(null, countdown(0L))
+        assertEquals(null, countdown(60_000L, calendar = true))
+        assertEquals("<1dk", countdown(59_999L))
+        assertEquals("1dk", countdown(60_000L))
+        assertEquals("1sa 1dk", countdown(3_600_001L))
+        assertEquals("18sa", countdown(limit))
+        assertEquals(null, countdown(limit + 1L))
+    }
+
+    @Test
+    fun pomodoroEndTimeRespectsMidnightClockFormatAndZone() {
+        val utc = ZoneId.of("UTC")
+        val now = ZonedDateTime.of(2026, 1, 1, 23, 45, 0, 0, utc).toInstant().toEpochMilli()
+        val remaining = 30L * 60_000L
+        assertEquals("00:15", PomodoroState.formatEndTime(remaining, now, true, utc))
+        assertEquals("12:15 AM", PomodoroState.formatEndTime(remaining, now, false, utc, Locale.US))
+        assertEquals("03:15", PomodoroState.formatEndTime(remaining, now, true, ZoneId.of("+03:00")))
+        assertEquals("11:45 PM", PomodoroState.formatEndTime(0L, now, false, utc))
     }
 
     @Test

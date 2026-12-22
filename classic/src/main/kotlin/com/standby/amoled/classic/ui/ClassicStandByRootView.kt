@@ -745,6 +745,7 @@ class ClassicStandByRootView(
      * then stops completely so idle GPU frames drop back to 0.
      */
     private fun refreshEffectiveNightAndAnimate(animate: Boolean) {
+        val prevNight = effectiveNightMode
         effectiveNightMode = resolveNightEffective()
         val targetPalette = computeTargetPalette()
         val targetBrightness = computeTargetBrightness()
@@ -753,6 +754,10 @@ class ClassicStandByRootView(
             themeAnimator?.cancel()
             palette = targetPalette
             applyAllThemeAndState(animateTheme = false)
+            if (prevNight != effectiveNightMode && isResumed && settings.showSeconds) {
+                mainHandler.removeCallbacks(clockTickRunnable)
+                clockTickRunnable.run()
+            }
             return
         }
 
@@ -788,6 +793,10 @@ class ClassicStandByRootView(
             start()
         }
         applyAllThemeAndState(animateTheme = true)
+        if (prevNight != effectiveNightMode && isResumed && settings.showSeconds) {
+            mainHandler.removeCallbacks(clockTickRunnable)
+            clockTickRunnable.run()
+        }
     }
 
     private fun computeTargetBrightness(): Float {
@@ -803,9 +812,12 @@ class ClassicStandByRootView(
         }
     }
 
+    private fun effectiveShowSeconds(): Boolean =
+        ClassicClockMath.effectiveClockSeconds(settings.showSeconds, effectiveNightMode)
+
     private fun shouldTickEverySecond(): Boolean {
         val page = pager.currentPage
-        return settings.showSeconds && (page == 0 || page == 1)
+        return effectiveShowSeconds() && (page == 0 || page == 1)
     }
 
     private fun refreshNextAlarm(force: Boolean) {
@@ -933,12 +945,20 @@ class ClassicStandByRootView(
         val leftCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (isLandscape) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
+            if (isLandscape) {
+                setPadding((4f * density).toInt(), 0, 0, 0)
+            }
         }
         splitClock.centered = !isLandscape ||
             (settings.clockStyle == ClassicClockStyle.ANALOG || settings.clockStyle == ClassicClockStyle.ORBITAL)
+        val splitClockH = if (isLandscape) {
+            (minOf(hDp * 0.56f, 224f) * density).toInt()
+        } else {
+            (minOf(hDp * 0.30f, 168f) * density).toInt()
+        }
         leftCol.addView(splitClock, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            if (isLandscape) (160f * density).toInt() else (140f * density).toInt()
+            splitClockH
         ))
 
         val pillsRow = LinearLayout(context).apply {
@@ -1020,10 +1040,10 @@ class ClassicStandByRootView(
         rightFrame.addView(splitMusicCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         if (isLandscape) {
-            splitRoot.addView(leftCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.05f).apply {
-                marginEnd = (16f * density).toInt()
+            splitRoot.addView(leftCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.08f).apply {
+                marginEnd = (20f * density).toInt()
             })
-            splitRoot.addView(rightFrame, LinearLayout.LayoutParams(0, (minOf(hDp * 0.74f, 270f) * density).toInt(), 0.95f))
+            splitRoot.addView(rightFrame, LinearLayout.LayoutParams(0, (minOf(hDp * 0.78f, 286f) * density).toInt(), 0.92f))
         } else {
             splitRoot.addView(leftCol, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = (14f * density).toInt()
@@ -1240,9 +1260,10 @@ class ClassicStandByRootView(
 
     private fun applyAllThemeAndState(animateTheme: Boolean) {
         val strings = ClassicStringsProvider.forLanguage(settings.language)
+        val showSecEffective = effectiveShowSeconds()
         splitClock.style = settings.clockStyle
         splitClock.use24Hour = settings.use24Hour
-        splitClock.showSeconds = settings.showSeconds
+        splitClock.showSeconds = showSecEffective
         splitClock.showDate = true
         splitClock.centered = (settings.clockStyle == ClassicClockStyle.ANALOG || settings.clockStyle == ClassicClockStyle.ORBITAL) ||
             resources.displayMetrics.widthPixels < resources.displayMetrics.heightPixels
@@ -1250,7 +1271,7 @@ class ClassicStandByRootView(
 
         giantClock.style = settings.clockStyle
         giantClock.use24Hour = settings.use24Hour
-        giantClock.showSeconds = settings.showSeconds
+        giantClock.showSeconds = showSecEffective
         giantClock.showDate = (settings.clockStyle == ClassicClockStyle.ANALOG || settings.clockStyle == ClassicClockStyle.ORBITAL)
         giantClock.centered = true
         giantClock.language = settings.language
@@ -1345,9 +1366,24 @@ class ClassicStandByRootView(
         splitBatteryPill.setPadding((10f * density).toInt(), (4f * density).toInt(), (10f * density).toInt(), (4f * density).toInt())
         splitBatteryPill.background = ClassicUi.roundedBox(palette.cardBg, palette.cardBorder, strokePx, 999f * density)
 
-        val alarmText = nextAlarm?.takeIf { settings.showNextAlarm }?.let {
-            val icon = if (it.isCalendarReminder) "📅" else "⏰"
-            "$icon ${it.label}"
+        val nowMs = System.currentTimeMillis()
+        val alarmText = nextAlarm?.takeIf { settings.showNextAlarm }?.let { alarm ->
+            val triggerMs = alarm.triggerTimeMs
+            if (triggerMs != null && triggerMs <= nowMs) {
+                null
+            } else {
+                val icon = if (alarm.isCalendarReminder) "📅" else "⏰"
+                val countdown = triggerMs?.let {
+                    ClassicClockMath.formatAlarmCountdown(
+                        triggerTimeMs = it,
+                        nowMs = nowMs,
+                        isCalendarReminder = alarm.isCalendarReminder,
+                        hourUnit = strings.hourUnit,
+                        minUnit = strings.minUnit
+                    )
+                }
+                if (countdown != null) "$icon ${alarm.label} · $countdown" else "$icon ${alarm.label}"
+            }
         }
         if (alarmText != null) {
             splitAlarmPill.visibility = View.VISIBLE

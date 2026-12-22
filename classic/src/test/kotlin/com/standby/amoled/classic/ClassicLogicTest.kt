@@ -20,9 +20,11 @@ import com.standby.amoled.classic.ui.ClassicColorSpectrum
 import com.standby.amoled.classic.ui.ClassicPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.abs
 
 class ClassicLogicTest {
@@ -286,5 +288,51 @@ class ClassicLogicTest {
             ClassicPhotoStore.EXIF_ORIENTATION_NORMAL,
             ClassicPhotoStore.readJpegExifOrientation(java.io.ByteArrayInputStream(pngHeader))
         )
+    }
+
+    @Test
+    fun nightSecondsAlarmCountdownAndPomodoroEndTimeWorkAccurately() {
+        // Night Mode auto-hides seconds without mutating stored preference
+        assertTrue(ClassicClockMath.effectiveClockSeconds(showSeconds = true, effectiveNightMode = false))
+        assertFalse(ClassicClockMath.effectiveClockSeconds(showSeconds = true, effectiveNightMode = true))
+        assertFalse(ClassicClockMath.effectiveClockSeconds(showSeconds = false, effectiveNightMode = false))
+
+        // Alarm countdown: 18h cap, calendar excluded, past excluded, ceiling-rounded minutes
+        val now = 1_750_000_000_000L
+        assertNull(ClassicClockMath.formatAlarmCountdown(now - 1_000L, now, false, "sa", "dk"))
+        assertNull(ClassicClockMath.formatAlarmCountdown(now, now, false, "sa", "dk"))
+        assertNull(ClassicClockMath.formatAlarmCountdown(now + 45 * 60_000L, now, true, "sa", "dk"))
+        assertNull(ClassicClockMath.formatAlarmCountdown(now + 18 * 3_600_000L + 1_000L, now, false, "sa", "dk"))
+        assertEquals("<1 dk", ClassicClockMath.formatAlarmCountdown(now + 40_000L, now, false, "sa", "dk"))
+        assertEquals("45 dk", ClassicClockMath.formatAlarmCountdown(now + 45 * 60_000L, now, false, "sa", "dk"))
+        assertEquals("8 sa 21 dk", ClassicClockMath.formatAlarmCountdown(now + (8 * 60 + 20) * 60_000L + 15_000L, now, false, "sa", "dk"))
+        assertEquals("2 h", ClassicClockMath.formatAlarmCountdown(now + 2 * 3_600_000L, now, false, "h", "m"))
+        assertEquals("18 h", ClassicClockMath.formatAlarmCountdown(now + 18 * 3_600_000L, now, false, "h", "m"))
+
+        // Pomodoro end time in 24h and 12h UTC
+        val utc = TimeZone.getTimeZone("UTC")
+        val baseCal = Calendar.getInstance(utc).apply {
+            set(2026, Calendar.DECEMBER, 22, 16, 20, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        assertEquals(
+            "16:45",
+            ClassicClockMath.formatEndTime(25 * 60_000L, baseCal.timeInMillis, use24Hour = true, timeZone = utc)
+        )
+        assertEquals(
+            "4:45 PM",
+            ClassicClockMath.formatEndTime(25 * 60_000L, baseCal.timeInMillis, use24Hour = false, timeZone = utc)
+        )
+
+        // All languages expose Pomodoro end-time format string
+        for (lang in ClassicLanguage.entries) {
+            val s = ClassicStringsProvider.forLanguage(lang)
+            assertTrue(s.pomodoroEndsAtFormat.contains("%s"))
+        }
+
+        // Night mode keeps pure black background and softens secondary text below primary
+        val nightRed = ClassicPalette.from(ClassicSettings(nightMode = true, nightTint = ClassicNightTint.EMBER_RED))
+        assertEquals(ClassicPalette.PURE_BLACK, nightRed.screenBg)
+        assertTrue(((nightRed.secondaryText ushr 16) and 0xFF) < ((nightRed.primaryText ushr 16) and 0xFF))
     }
 }

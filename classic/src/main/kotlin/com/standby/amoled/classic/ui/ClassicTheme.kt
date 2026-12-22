@@ -119,10 +119,10 @@ data class ClassicPalette(
             if (resolvedNightTint == null) {
                 return ClassicPalette(
                     screenBg = PURE_BLACK,
-                    cardBg = 0xFF050507.toInt(),
-                    cardBorder = scaleColor(SURFACE_BORDER, 0.72f),
+                    cardBg = 0xFF030305.toInt(),
+                    cardBorder = scaleColor(SURFACE_BORDER, 0.56f),
                     primaryText = scaleColor(TEXT_PRIMARY, 0.72f),
-                    secondaryText = scaleColor(TEXT_SECONDARY, 0.65f),
+                    secondaryText = scaleColor(TEXT_SECONDARY, 0.54f),
                     clockColor = scaleColor(baseClock, 0.76f),
                     accentColor = scaleColor(baseAccent, 0.78f),
                     chargingColor = scaleColor(CHARGING_GREEN, 0.72f),
@@ -131,9 +131,9 @@ data class ClassicPalette(
                 )
             }
 
-            val dim = scaleColor(resolvedNightTint, 0.58f)
-            val border = scaleColor(resolvedNightTint, 0.28f)
-            val bgTint = blendColors(PURE_BLACK, resolvedNightTint, 0.05f)
+            val dim = scaleColor(resolvedNightTint, 0.50f)
+            val border = scaleColor(resolvedNightTint, 0.22f)
+            val bgTint = blendColors(PURE_BLACK, resolvedNightTint, 0.035f)
             return ClassicPalette(
                 screenBg = PURE_BLACK,
                 cardBg = bgTint,

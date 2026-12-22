@@ -92,6 +92,9 @@ enum class NightTintPreset(
 }
 
 object NightPaletteHelper {
+    // Apply after palette selection so custom colors and night tints get the same treatment.
+    fun softenSecondaryText(color: Color): Color = color.copy(alpha = color.alpha * 0.94f)
+
     fun secondaryFrom(primary: Color): Color = Color(
         red = primary.red * 0.56f,
         green = primary.green * 0.56f,

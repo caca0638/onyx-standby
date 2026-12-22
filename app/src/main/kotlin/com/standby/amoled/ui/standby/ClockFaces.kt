@@ -1735,14 +1735,22 @@ fun AlarmPill(
         cachedTime
     }
     val currentMinuteKey = now.minute + now.hour * 60 + now.dayOfYear * 1440
-    val formatted = remember(triggerMs, use24Hour, currentMinuteKey, strings.language) {
+    val formatted = remember(triggerMs, alarm.isCalendarReminder, use24Hour, currentMinuteKey, strings.language) {
         val nowMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        AlarmMonitor.formatAlarmLabel(
+        val base = AlarmMonitor.formatAlarmLabel(
             triggerTimeMs = triggerMs,
             nowMs = nowMs,
             use24Hour = use24Hour,
             locale = strings.language.locale
         )
+        val countdown = AlarmMonitor.formatAlarmCountdown(
+            triggerTimeMs = triggerMs,
+            nowMs = nowMs,
+            isCalendarReminder = alarm.isCalendarReminder,
+            hourUnit = strings.timeHourSuffix,
+            minUnit = strings.timeMinSuffix
+        )
+        if (countdown != null) "$base · $countdown" else base
     }
 
     Surface(
@@ -1767,7 +1775,8 @@ fun AlarmPill(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = TabularStyle,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1800,14 +1809,23 @@ fun WhisperMinimalStatusStrip(
     }
     val triggerMs = alarm.triggerTimeMs
     val currentMinuteKey = now.minute + now.hour * 60 + now.dayOfYear * 1440
-    val alarmText = remember(triggerMs, use24Hour, currentMinuteKey, strings.language) {
+    val alarmText = remember(triggerMs, alarm.isCalendarReminder, use24Hour, currentMinuteKey, strings.language) {
         triggerMs?.let {
             val nowMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            AlarmMonitor.formatAlarmLabel(it, nowMs, use24Hour, locale = strings.language.locale)
+            val base = AlarmMonitor.formatAlarmLabel(it, nowMs, use24Hour, locale = strings.language.locale)
+            val countdown = AlarmMonitor.formatAlarmCountdown(
+                triggerTimeMs = it,
+                nowMs = nowMs,
+                isCalendarReminder = alarm.isCalendarReminder,
+                hourUnit = strings.timeHourSuffix,
+                minUnit = strings.timeMinSuffix
+            )
+            if (countdown != null) "$base · $countdown" else base
         }
     }
     val batteryColor = when {
         palette.isNight -> palette.secondaryText
+        battery.isChargePaused -> Color(0xFFFFB340)
         battery.isCharging -> palette.chargingColor.copy(alpha = 0.88f)
         battery.levelPercent <= 20 -> Color(0xFFFF453A)
         else -> palette.secondaryText

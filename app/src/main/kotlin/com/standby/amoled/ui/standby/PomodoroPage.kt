@@ -106,6 +106,19 @@ fun PomodoroPage(
     val progress = state.progressFraction(nowElapsed)
     val countdownText = PomodoroState.formatCountdown(remainingMs, isAodDimmed = isAodDimmed && state.isRunning)
     val ringColor = if (state.phase == PomodoroPhase.BREAK) palette.chargingColor else palette.accent
+    val endTimeLabel = remember(state.isRunning, state.endElapsedMs, settings.use24Hour, strings.language) {
+        if (state.isRunning && remainingMs > 0L) {
+            val formattedEnd = PomodoroState.formatEndTime(
+                remainingMs = remainingMs,
+                nowEpochMs = System.currentTimeMillis(),
+                use24Hour = settings.use24Hour,
+                locale = strings.language.locale
+            )
+            String.format(strings.language.locale, strings.pomodoro.endsAtFormat, formattedEnd)
+        } else {
+            null
+        }
+    }
 
     val customPreset = remember(
         settings.pomodoroCustomFocusMinutes,
@@ -148,6 +161,7 @@ fun PomodoroPage(
                     progress = progress,
                     ringColor = ringColor,
                     countdownText = countdownText,
+                    endTimeLabel = endTimeLabel,
                     phase = state.phase,
                     isRunning = state.isRunning,
                     isAodDimmed = isAodDimmed,
@@ -257,6 +271,7 @@ fun PomodoroPage(
                 progress = progress,
                 ringColor = ringColor,
                 countdownText = countdownText,
+                endTimeLabel = endTimeLabel,
                 phase = state.phase,
                 isRunning = state.isRunning,
                 isAodDimmed = isAodDimmed,
@@ -306,6 +321,7 @@ private fun PomodoroRing(
     progress: Float,
     ringColor: androidx.compose.ui.graphics.Color,
     countdownText: String,
+    endTimeLabel: String?,
     phase: PomodoroPhase,
     isRunning: Boolean,
     isAodDimmed: Boolean,
@@ -370,13 +386,15 @@ private fun PomodoroRing(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = when {
+                    isRunning && endTimeLabel != null -> endTimeLabel
                     isRunning && isAodDimmed -> strings.focusMinuteMode
                     isRunning -> strings.focusRunning
                     else -> strings.focusReady
                 },
                 color = palette.secondaryText,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                style = PomodoroTabularStyle
             )
         }
     }
@@ -398,10 +416,10 @@ private fun PomodoroPresetRow(
     val strings = LocalStrings.current
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(
-            space = 8.dp,
+            space = 6.dp,
             alignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
         ),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         PomodoroPreset.ALL.forEach { preset ->
             val isSelected = preset.id == selected.id
@@ -431,7 +449,7 @@ private fun PomodoroPresetRow(
             }
         }
 
-        // Custom preset chip (tapping selects custom; tapping while active opens duration & sound config)
+        // Custom preset chip — tapping opens duration & sound config directly (applying selects custom)
         val isCustomSelected = selected.isCustom
         Surface(
             shape = RoundedCornerShape(999.dp),
@@ -446,16 +464,10 @@ private fun PomodoroPresetRow(
             ),
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .clickable {
-                    if (isCustomSelected) {
-                        onOpenConfig()
-                    } else {
-                        onSelect(customPreset)
-                    }
-                }
+                .clickable(onClick = onOpenConfig)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -498,26 +510,6 @@ private fun PomodoroPresetRow(
                     },
                     contentDescription = if (soundEnabled) strings.pomodoro.soundOnDesc else strings.pomodoro.soundOffDesc,
                     tint = if (soundEnabled) ringColor else palette.secondaryText,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-
-        // Direct Configure button
-        Surface(
-            shape = CircleShape,
-            color = if (isAodDimmed) AmoledBlack else palette.cardBg,
-            border = BorderStroke(width = 1.dp, color = palette.cardBorder),
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onOpenConfig)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = strings.pomodoro.configureDesc,
-                    tint = palette.secondaryText,
                     modifier = Modifier.size(16.dp)
                 )
             }

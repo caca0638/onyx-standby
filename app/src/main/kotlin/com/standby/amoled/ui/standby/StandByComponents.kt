@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
@@ -78,6 +79,7 @@ import com.standby.amoled.data.StandBySettings
 import com.standby.amoled.i18n.AppStringsProvider
 import com.standby.amoled.i18n.LocalStrings
 import com.standby.amoled.media.MediaPlaybackUiState
+import com.standby.amoled.system.BatteryMonitor
 import com.standby.amoled.system.BatteryState
 import com.standby.amoled.system.ChargeSource
 import com.standby.amoled.ui.theme.AmoledBlack
@@ -254,27 +256,98 @@ fun BatteryPill(
     battery: BatteryState,
     palette: StandByPalette,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    isAodDimmed: Boolean = false
 ) {
     val strings = LocalStrings.current
+    var showDetails by remember { mutableStateOf(false) }
+    var thermalWarnVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(battery.temperatureTenthsC) {
+        thermalWarnVisible = BatteryMonitor.resolveThermalWarningVisible(
+            temperatureTenthsC = battery.temperatureTenthsC,
+            wasVisible = thermalWarnVisible
+        )
+    }
+
+    LaunchedEffect(showDetails, isAodDimmed) {
+        if (isAodDimmed) {
+            showDetails = false
+            return@LaunchedEffect
+        }
+        if (showDetails) {
+            delay(5_000L)
+            showDetails = false
+        }
+    }
+
+    val warmAmber = if (palette.isNight) palette.accent else Color(0xFFFFB340)
     val ringColor = when {
         palette.isNight -> palette.accent
+        battery.isChargePaused -> warmAmber
         battery.isCharging -> palette.chargingColor
         battery.levelPercent <= 20 -> Color(0xFFFF453A)
         else -> palette.accent
     }
 
     val statusText = when {
+        battery.isChargePaused -> strings.statusPolish.chargePausedLabel
         battery.isFull && battery.chargeSource != ChargeSource.NONE -> strings.batteryFull
         battery.isCharging -> strings.chargeSourceLabel(battery.chargeSource)
         else -> strings.batteryOnBattery
     }
 
+    val tempText = battery.temperatureTenthsC?.let { BatteryMonitor.formatTempC(it) }
+    val etaText = if (battery.isCharging && !battery.isFull) {
+        battery.chargeTimeRemainingMs?.let { ms ->
+            "≈${BatteryMonitor.formatChargeDuration(ms, strings.timeHourSuffix, strings.timeMinSuffix)}"
+        }
+    } else {
+        null
+    }
+
+    val iconVector = when {
+        battery.isChargePaused -> Icons.Rounded.Pause
+        battery.isFull && battery.isPlugged -> Icons.Rounded.Check
+        battery.isCharging -> Icons.Rounded.Bolt
+        else -> Icons.Rounded.BatteryStd
+    }
+
+    val detailTail = remember(
+        showDetails,
+        compact,
+        thermalWarnVisible,
+        statusText,
+        tempText,
+        etaText
+    ) {
+        when {
+            showDetails -> buildList {
+                if (tempText != null) add(tempText)
+                add(statusText)
+                if (etaText != null) add(etaText)
+            }.joinToString(" · ")
+            !compact && thermalWarnVisible && tempText != null -> "$tempText · $statusText"
+            !compact -> statusText
+            thermalWarnVisible && tempText != null -> tempText
+            else -> null
+        }
+    }
+
     Surface(
-        modifier = modifier,
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(enabled = !isAodDimmed) { showDetails = !showDetails },
         shape = RoundedCornerShape(999.dp),
         color = palette.cardBg.copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, ringColor.copy(alpha = if (battery.isCharging) 0.34f else 0.22f))
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                thermalWarnVisible -> warmAmber.copy(alpha = 0.45f)
+                battery.isCharging || battery.isChargePaused -> ringColor.copy(alpha = 0.34f)
+                else -> ringColor.copy(alpha = 0.22f)
+            }
+        )
     ) {
         Row(
             modifier = Modifier.padding(
@@ -313,7 +386,7 @@ fun BatteryPill(
                     )
                 }
                 Icon(
-                    imageVector = if (battery.isCharging) Icons.Rounded.Bolt else Icons.Rounded.BatteryStd,
+                    imageVector = iconVector,
                     contentDescription = null,
                     tint = ringColor,
                     modifier = Modifier.size(if (compact) 12.dp else 14.dp)
@@ -328,12 +401,17 @@ fun BatteryPill(
                 style = TabularNumStyle
             )
 
-            if (!compact) {
+            if (!detailTail.isNullOrBlank()) {
                 Text(
-                    text = "• $statusText",
-                    color = if (battery.isCharging) ringColor else palette.secondaryText,
-                    fontSize = 13.sp,
+                    text = "· $detailTail",
+                    color = when {
+                        thermalWarnVisible -> warmAmber
+                        battery.isCharging || battery.isChargePaused -> ringColor
+                        else -> palette.secondaryText
+                    },
+                    fontSize = if (compact) 12.sp else 13.sp,
                     fontWeight = FontWeight.Medium,
+                    style = TabularNumStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -961,26 +1039,80 @@ fun MusicSpotlightPage(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .padding(metrics.horizontalPaddingDp.dp),
-            contentAlignment = Alignment.Center
+                .padding(
+                    horizontal = metrics.horizontalPaddingDp.dp,
+                    vertical = metrics.verticalPaddingDp.dp
+                )
         ) {
-            MusicControlCard(
-                media = media,
+            BatteryPill(
+                battery = battery,
                 palette = palette,
+                compact = true,
                 isAodDimmed = isAodDimmed,
-                isActive = isPageActive,
-                artworkSize = metrics.splitArtworkDp.dp,
-                playButtonSize = metrics.splitPlayButtonDp.dp,
-                horizontalPadding = metrics.musicCardPaddingHorizontalDp.dp,
-                verticalPadding = metrics.musicCardPaddingVerticalDp.dp,
-                onPlayPause = onPlayPause,
-                onNext = onNext,
-                onPrevious = onPrevious,
-                onRequestPermission = onRequestPermission,
-                modifier = Modifier
-                    .fillMaxWidth(if (isLandscape) 0.58f else 0.92f)
-                    .height(250.dp)
+                modifier = Modifier.align(Alignment.TopEnd)
             )
+
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DigitalClockBlock(
+                    clockState = clockState,
+                    settings = settings,
+                    palette = palette,
+                    digitSize = (if (isLandscape) 86f else 68f).sp,
+                    showDate = true,
+                    showSeconds = false,
+                    centered = true,
+                    isActive = isClockVisible
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = palette.accent.copy(alpha = 0.78f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (!media.hasPermission) {
+                            strings.musicPermissionTitle
+                        } else {
+                            strings.statusPolish.musicIdleWhisper
+                        },
+                        color = palette.secondaryText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (!media.hasPermission) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onRequestPermission)
+                    ) {
+                        Text(
+                            text = strings.grantPermission,
+                            color = palette.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
         }
         return
     }
@@ -1036,7 +1168,7 @@ fun MusicSpotlightPage(
                             isActive = isClockVisible
                         )
                     }
-                    BatteryPill(battery = battery, palette = palette, compact = true)
+                    BatteryPill(battery = battery, palette = palette, compact = true, isAodDimmed = isAodDimmed)
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1112,7 +1244,7 @@ fun MusicSpotlightPage(
                     showSeconds = false,
                     isActive = isClockVisible
                 )
-                BatteryPill(battery = battery, palette = palette, compact = true)
+                BatteryPill(battery = battery, palette = palette, compact = true, isAodDimmed = isAodDimmed)
             }
             AlbumArtworkBox(
                 imageBitmap = media.artwork,

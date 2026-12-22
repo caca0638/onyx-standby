@@ -124,7 +124,7 @@ class ClassicClockView(
                 timeText = timeText,
                 amPm = amPm,
                 typeface = fonts.displayHeavy,
-                sizeRatio = if (isCompact) 0.48f else 0.62f,
+                sizeRatio = if (isCompact) 0.58f else 0.66f,
                 dateStr = if (showDate) ClassicStringsProvider.formatFullDate(epochMs, language) else null,
                 useVerticalDepthGradient = !palette.isNight,
                 hollowStroke = false
@@ -148,7 +148,7 @@ class ClassicClockView(
                 timeText = timeText,
                 amPm = amPm,
                 typeface = fonts.displayThin,
-                sizeRatio = if (isCompact) 0.46f else 0.60f,
+                sizeRatio = if (isCompact) 0.55f else 0.64f,
                 dateStr = if (showDate) ClassicStringsProvider.formatFullDate(epochMs, language) else null,
                 useVerticalDepthGradient = false,
                 hollowStroke = false
@@ -161,7 +161,7 @@ class ClassicClockView(
                 timeText = timeText,
                 amPm = amPm,
                 typeface = fonts.displayHeavy,
-                sizeRatio = if (isCompact) 0.48f else 0.62f,
+                sizeRatio = if (isCompact) 0.58f else 0.66f,
                 dateStr = if (showDate) ClassicStringsProvider.formatFullDate(epochMs, language) else null,
                 useVerticalDepthGradient = false,
                 hollowStroke = true
@@ -231,9 +231,9 @@ class ClassicClockView(
         mainPaint.typeface = typeface
         mainPaint.textAlign = if (centered) Paint.Align.CENTER else Paint.Align.LEFT
 
-        var textPx = (minOf(h * sizeRatio, w * 0.42f)).coerceIn(32f * density, 168f * density)
+        var textPx = (minOf(h * sizeRatio, w * 0.48f)).coerceIn(36f * density, 196f * density)
         mainPaint.textSize = textPx
-        val maxWidth = w * (if (amPm.isNotEmpty()) 0.80f else 0.90f)
+        val maxWidth = w * (if (amPm.isNotEmpty()) 0.84f else 0.94f)
         val measured = mainPaint.measureText(timeText).coerceAtLeast(1f)
         if (measured > maxWidth) {
             textPx *= (maxWidth / measured)
@@ -242,9 +242,9 @@ class ClassicClockView(
 
         val fm = mainPaint.fontMetrics
         val textH = fm.descent - fm.ascent
-        val centerY = if (dateStr != null) h * 0.45f else h * 0.50f
+        val centerY = if (dateStr != null) h * 0.43f else h * 0.50f
         val baseline = centerY - (fm.ascent + fm.descent) / 2f
-        val anchorX = if (centered) w / 2f else w * 0.04f
+        val anchorX = if (centered) w / 2f else w * 0.02f
 
         if (hollowStroke) {
             mainPaint.shader = null
@@ -291,9 +291,10 @@ class ClassicClockView(
         if (dateStr != null) {
             subPaint.typeface = Typeface.DEFAULT
             subPaint.color = palette.secondaryText
-            subPaint.textSize = (textPx * 0.165f).coerceIn(12f * density, 20f * density)
+            subPaint.textSize = (textPx * 0.16f).coerceIn(12.5f * density, 20f * density)
             subPaint.textAlign = if (centered) Paint.Align.CENTER else Paint.Align.LEFT
-            canvas.drawText(dateStr.uppercase(ClassicStringsProvider.localeFor(language)), anchorX, baseline + 24f * density, subPaint)
+            val dateGap = maxOf(22f * density, textPx * 0.24f)
+            canvas.drawText(dateStr.uppercase(ClassicStringsProvider.localeFor(language)), anchorX, baseline + dateGap, subPaint)
         }
     }
 
@@ -412,12 +413,12 @@ class ClassicClockView(
         val density = resources.displayMetrics.density
         val cardCount = if (secText != null) 3 else 2
         val gap = 10f * density
-        val maxGroupW = w * 0.90f
-        val maxCardH = h * (if (dateStr != null) 0.64f else 0.78f)
-        val cardW = minOf((maxGroupW - gap * (cardCount - 1)) / cardCount, maxCardH * 0.95f)
+        val maxGroupW = w * 0.94f
+        val maxCardH = h * (if (dateStr != null) 0.68f else 0.80f)
+        val cardW = minOf((maxGroupW - gap * (cardCount - 1)) / cardCount, maxCardH * 0.96f)
         val cardH = minOf(maxCardH, cardW * 1.12f)
         val totalW = cardW * cardCount + gap * (cardCount - 1)
-        val startX = if (centered) (w - totalW) / 2f else w * 0.04f
+        val startX = if (centered) (w - totalW) / 2f else w * 0.02f
         val startY = (if (dateStr != null) h * 0.44f else h * 0.50f) - cardH / 2f
         val radius = (cardW * 0.14f).coerceIn(10f * density, 22f * density)
 
@@ -580,13 +581,13 @@ class ClassicClockView(
         val c2 = ClassicClockMath.dotMatrixColsForDigit(digits[2])
         val c3 = ClassicClockMath.dotMatrixColsForDigit(digits[3])
         val totalCols = c0 + c1 + c2 + c3 + 7f
-        val maxDrawW = w * 0.88f
-        val maxDrawH = h * (if (dateStr != null) 0.58f else 0.72f)
+        val maxDrawW = w * 0.94f
+        val maxDrawH = h * (if (dateStr != null) 0.62f else 0.76f)
         val pitch = minOf(maxDrawW / totalCols, maxDrawH / 7f)
         val dotRadius = pitch * 0.37f
         val totalW = totalCols * pitch
         val totalH = 7f * pitch
-        val originX = if (centered) (w - totalW) / 2f else w * 0.04f
+        val originX = if (centered) (w - totalW) / 2f else w * 0.02f
         val originY = (if (dateStr != null) h * 0.44f else h * 0.50f) - totalH / 2f
 
         shapePaint.style = Paint.Style.FILL
@@ -648,15 +649,15 @@ class ClassicClockView(
         dateStr: String?
     ) {
         val density = resources.displayMetrics.density
-        val maxW = w * 0.88f
-        val maxH = h * (if (dateStr != null) 0.58f else 0.72f)
+        val maxW = w * 0.94f
+        val maxH = h * (if (dateStr != null) 0.62f else 0.76f)
         val digitAspect = 0.56f
         val segH = minOf(maxH, maxW / (4f * digitAspect + 0.95f))
         val segW = segH * digitAspect
         val gap = segW * 0.20f
         val colonW = segW * 0.34f
         val totalW = segW * 4f + gap * 2f + colonW
-        val startX = if (centered) (w - totalW) / 2f else w * 0.04f
+        val startX = if (centered) (w - totalW) / 2f else w * 0.02f
         val startY = (if (dateStr != null) h * 0.44f else h * 0.50f) - segH / 2f
         val t = (segW * 0.15f).coerceAtLeast(3f * density)
 

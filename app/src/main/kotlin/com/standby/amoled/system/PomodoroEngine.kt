@@ -1,6 +1,10 @@
 package com.standby.amoled.system
 
 import androidx.compose.runtime.Immutable
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Immutable
 enum class PomodoroPhase(val labelTr: String) {
@@ -191,6 +195,18 @@ data class PomodoroState(
     }
 
     companion object {
+        fun formatEndTime(
+            remainingMs: Long,
+            nowEpochMs: Long,
+            use24Hour: Boolean,
+            zoneId: ZoneId = ZoneId.systemDefault(),
+            locale: Locale = Locale.US
+        ): String {
+            val end = Instant.ofEpochMilli(nowEpochMs).plusMillis(remainingMs.coerceAtLeast(0L))
+            val pattern = if (use24Hour) "HH:mm" else "hh:mm a"
+            return end.atZone(zoneId).format(DateTimeFormatter.ofPattern(pattern, locale))
+        }
+
         fun nextTickDelayMs(remainingMs: Long, isAodDimmed: Boolean): Long {
             if (remainingMs <= 0L) return 0L
             if (!isAodDimmed) {

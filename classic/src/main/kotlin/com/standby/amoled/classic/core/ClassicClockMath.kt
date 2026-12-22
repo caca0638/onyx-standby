@@ -1,6 +1,7 @@
 package com.standby.amoled.classic.core
 
 import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -153,6 +154,44 @@ object ClassicClockMath {
         } else {
             manualNightMode
         }
+    }
+
+    fun effectiveClockSeconds(showSeconds: Boolean, effectiveNightMode: Boolean): Boolean =
+        showSeconds && !effectiveNightMode
+
+    fun formatAlarmCountdown(
+        triggerTimeMs: Long,
+        nowMs: Long,
+        isCalendarReminder: Boolean,
+        hourUnit: String,
+        minUnit: String
+    ): String? {
+        if (isCalendarReminder || triggerTimeMs <= nowMs) return null
+        val remainingMs = triggerTimeMs - nowMs
+        if (remainingMs > 18L * 60L * 60_000L) return null
+        if (remainingMs < 60_000L) return "<1 $minUnit"
+        val totalMinutes = ((remainingMs + 59_999L) / 60_000L).toInt()
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        return when {
+            hours > 0 && mins > 0 -> "$hours $hourUnit $mins $minUnit"
+            hours > 0 -> "$hours $hourUnit"
+            else -> "$mins $minUnit"
+        }
+    }
+
+    fun formatEndTime(
+        remainingMs: Long,
+        nowEpochMs: Long,
+        use24Hour: Boolean,
+        amLabel: String = "AM",
+        pmLabel: String = "PM",
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val endEpochMs = nowEpochMs + remainingMs.coerceAtLeast(0L)
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = endEpochMs }
+        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return formatMinuteOfDay(minuteOfDay, use24Hour = use24Hour, amLabel = amLabel, pmLabel = pmLabel)
     }
 
     fun stepMinuteOfDay(minuteOfDay: Int, deltaMinutes: Int): Int {

@@ -32,7 +32,8 @@ data class ClassicBatteryInfo(
 
 internal data class ClassicNextAlarm(
     val label: String,
-    val isCalendarReminder: Boolean = false
+    val isCalendarReminder: Boolean = false,
+    val triggerTimeMs: Long? = null
 )
 
 data class ClassicMediaInfo(
@@ -136,7 +137,8 @@ private object Api21AlarmHelper {
         }
         return ClassicNextAlarm(
             label = label,
-            isCalendarReminder = ClassicDeviceQueries.isCalendarReminderSource(info.showIntent?.creatorPackage)
+            isCalendarReminder = ClassicDeviceQueries.isCalendarReminderSource(info.showIntent?.creatorPackage),
+            triggerTimeMs = triggerMs
         )
     }
 }
